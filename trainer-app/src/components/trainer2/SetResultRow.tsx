@@ -4,7 +4,7 @@ import { assignmentBinding, type AssignmentBinding } from '@/lib/trainer2-contra
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { compatibleCatalogResult, compatibleLoggingLoad, compatibleSetOptions, startingPounds } from '@/lib/engine/trainer2/logging-prefill';
+import { compatibleCatalogResult, compatibleStartingLoad, compatibleSetOptions, startingPounds } from '@/lib/engine/trainer2/logging-prefill';
 import { pounds, loadLabel } from './pound-display';
 import { isSingleArmRecording, recordingTip } from './recording-display';
 import { z } from 'zod';
@@ -149,7 +149,8 @@ export function SetResultRow({ optionsMount, sessionAdded = false, assignment, a
     // Prefill current intent only for an unresolved set; saved results and drafts own actuals.
     f.rir = prescription?.rir ?? '';
     if ((number === 1 || sessionAdded) && !m && prescription && exercise && firstSetLoad?.result?.measurement &&
-      compatibleLoggingLoad(firstSetLoad.result.measurement, prescription, exercise) && firstSetLoad.result.measurement.kind === f.kind &&
+      compatibleStartingLoad(firstSetLoad.result.measurement, prescription, exercise, remembered?.measurement ?? remembered?.loggingOptions) && firstSetLoad.result.measurement.kind === f.kind &&
+      (!firstSetLoad.result.reps || firstSetLoad.result.reps.basis === f.basis || exercise.kind === 'catalogSnapshot') &&
       (firstSetLoad.result.measurement.kind !== 'externalLoad' || (firstSetLoad.result.measurement.convention === f.convention && firstSetLoad.result.measurement.zeroMeaning === f.zeroMeaning))) f.load = startingPounds(firstSetLoad.result.measurement) ?? '';
     // Nearest recorded target in this position's saved order, never another exercise or an older compatible fallback.
     const candidate = preceding?.find(r => r.result), value = candidate?.result;
@@ -175,7 +176,10 @@ export function SetResultRow({ optionsMount, sessionAdded = false, assignment, a
   function begin() { store(initialDraft()); setMessage(''); }
   function change(field: keyof Form, value: string) {
     const d = currentDraft.current ?? initialDraft(); if (d.pending || busy || readOnly || locked || !ready) return;
-    store({ ...d, form: { ...d.form, [field]: value } }); setMessage('');
+    const changingSuggestedSetup = exercise?.kind === 'authoredDescription' && suggestedLoad !== null &&
+      d.form.load === suggestedLoad && d.form[field] !== value &&
+      (field === 'kind' || field === 'convention' || field === 'zeroMeaning' || field === 'basis');
+    store({ ...d, form: { ...d.form, ...(changingSuggestedSetup ? { load: '' } : {}), [field]: value } }); setMessage('');
   }
   async function submitSkip(command: SkipSetCommand) {
     if (flight.current || !currentDraft.current || !refreshExecution) return;
@@ -279,9 +283,10 @@ export function SetResultRow({ optionsMount, sessionAdded = false, assignment, a
   const compact = (!skipped || !!saved || reopening || !!draft) && !historical && !readOnly && !!prescription && (activePanel || !saved);
   const f = draft?.form ?? (compact ? initialForm() : undefined), disabled = busy || !!draft?.pending || readOnly || locked || !ready;
   const historyLoad = firstSetLoad?.result?.measurement;
+  const remembered = rememberedOptions?.result ?? preceding?.find(r => r.result)?.result;
   const suggestedLoad = activePanel && !historical && !readOnly && !saved && number === 1 &&
     prescription && !prescription.measurement && exercise && f && historyLoad &&
-    'value' in historyLoad && compatibleLoggingLoad(historyLoad, prescription, exercise) &&
+    'value' in historyLoad && compatibleStartingLoad(historyLoad, prescription, exercise, remembered?.measurement ?? remembered?.loggingOptions) &&
     compatibleCatalogResult(firstSetLoad?.result, exercise) && f.kind === historyLoad.kind &&
     (!firstSetLoad?.result?.reps || firstSetLoad.result.reps.basis === f.basis) &&
     (historyLoad.kind !== 'externalLoad' ||

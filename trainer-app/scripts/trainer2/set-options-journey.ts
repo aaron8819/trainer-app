@@ -13,6 +13,7 @@ import { executionPositions } from '../../src/lib/engine/trainer2/execution-targ
 import { reviewedResults } from '../../src/lib/trainer2-contracts/workout-finish';
 import { acceptedFixtureResult as accepted } from '../../src/lib/operations/trainer2-fixture';
 
+import { createHypertrophyPlan, expandWorkoutDefaults, newRow } from '../../src/lib/engine/trainer2/plan-builder';
 import { catalog, catalogExercise } from '../../src/lib/engine/trainer2/catalog';
 import { previewExerciseSwap, swapExercise } from '../../src/lib/api/trainer2/exercise-swap';
 
@@ -129,4 +130,64 @@ export async function setOptionsJourney({ page, base, artifact, planId: previous
   await page.screenshot({ path: resolve(artifact, 'legacy-swap-history-390.png'), fullPage: false });
   assert.deepEqual((await readExecution(reader, principal, lowerA.executionId))!.results, prior.results);
   pass('Lower B History shows both unchanged bodyweight sets from the finished Lower A Romanian deadlift legacy swap');
+  await history.getByRole('button', { name: 'Close history', exact: true }).click();
+  await close(lowerB.executionId);
+
+  // Builder row keys persist between weeks even though each position and target
+  // gets a fresh ID. This is the actual setup used by custom recurring exercises.
+  const calfPlanId = randomUUID(), calfName = 'Standing calf raise (machine/load to calibrate)';
+  const template = createHypertrophyPlan(randomUUID, true);
+  template.name = 'Recurring custom exercise history fixture';
+  template.builder!.workouts.forEach(workout => {
+    const row = newRow(calfName, randomUUID);
+    row.prescription.reps = { min: 10, max: 15, basis: 'total' };
+    workout.rows = [row];
+  });
+  const calfPlan = expandWorkoutDefaults(template, randomUUID);
+  accepted(await createDraft(db, principal, { ...envelope(), commandType: 'CreateDraft', target: { planId: calfPlanId }, expected: {}, intent: calfPlan }));
+  const calfHead = (await readDraft(reader, principal, calfPlanId))!;
+  assert.deepEqual(calfHead.review.issues, []);
+  accepted(await activatePlan(db, principal, { ...envelope(), commandType: 'ActivatePlan', target: { planId: calfPlanId },
+    expected: { planRevisionId: calfHead.revisionId }, intent: { reviewed: calfHead.activation } }));
+  const startCalf = async (index: number) => accepted(await startOccurrence(db, principal, { ...envelope(), commandType: 'StartOccurrence',
+    target: { planId: calfPlanId, occurrenceId: calfPlan.occurrences[index].id },
+    expected: { planRevisionId: calfHead.revisionId, instructionEpoch: 0 }, intent: {} }));
+  const calfWeekOne = await startCalf(0);
+  await page.goto(`${base}/trainer2/dev/executions/${calfWeekOne.executionId}`);
+  await page.getByText('Set options', { exact: true }).click();
+  await page.getByLabel('Set 1 actual load type').selectOption('externalLoad');
+  await page.getByLabel('Set 1 load basis').selectOption('smithPlatesTotal');
+  for (const set of [1, 2, 3]) {
+    await active.getByLabel(`Set ${set} Actual reps`, { exact: true }).fill('15');
+    await active.getByLabel(`Set ${set} Actual load`, { exact: true }).fill('130');
+    await active.getByRole('button', { name: 'Log set', exact: true }).click();
+  }
+  await expect(active.getByRole('heading', { name: 'Ready to finish' })).toBeVisible();
+  const previousCalf = (await readExecution(reader, principal, calfWeekOne.executionId))!;
+  await close(calfWeekOne.executionId);
+  for (let i = 1; i < 4; i++) {
+    const next = await readNextWorkout(reader, principal, calfPlanId);
+    assert.equal(next.occurrence?.id, calfPlan.occurrences[i].id);
+    accepted(await skipOccurrence(db, principal, { ...envelope(), commandType: 'SkipOccurrence',
+      target: { planId: calfPlanId, occurrenceId: next.occurrence!.id },
+      expected: { planRevisionId: next.revisionId, acceptedSequence: next.acceptedSequence }, intent: {} }));
+  }
+  const next = await readNextWorkout(reader, principal, calfPlanId);
+  accepted(await advanceWeek(db, principal, { ...envelope(), commandType: 'AdvanceWeek', target: { planId: calfPlanId },
+    expected: { planRevisionId: next.revisionId, acceptedSequence: next.acceptedSequence, weekIndex: next.week.index,
+      firstOccurrenceId: next.week.firstOccurrenceId }, intent: {} }));
+  const calfWeekTwo = await startCalf(4);
+  await page.goto(`${base}/trainer2/dev/executions/${calfWeekTwo.executionId}`);
+  await expect(active.getByLabel('Set 1 Actual load', { exact: true })).toHaveValue('130');
+  await expect(active.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('');
+  await expect(active.getByText(/Suggested starting load:/)).toContainText('130 lb');
+  await page.screenshot({ path: resolve(artifact, 'custom-starting-load-390.png'), fullPage: false });
+  await active.getByRole('button', { name: 'History', exact: true }).click();
+  const calfTable = page.getByRole('dialog', { name: 'Exercise history' }).getByRole('table', { name: /Results for Lower A/ });
+  await expect(calfTable.getByRole('row')).toHaveCount(4);
+  await expect(calfTable.getByRole('cell', { name: /130 lb/ })).toHaveCount(3);
+  await page.screenshot({ path: resolve(artifact, 'custom-exercise-history-390.png'), fullPage: false });
+  assert.deepEqual((await readExecution(reader, principal, calfWeekOne.executionId))!.results, previousCalf.results);
+  pass('Week 2 custom calf raise uses the same-program Smith reference: 130 lb prefill and all three Week 1 sets visible');
+
 }

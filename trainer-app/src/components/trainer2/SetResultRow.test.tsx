@@ -714,3 +714,24 @@ it('does not create a metadata-only correction for an unchanged legacy blank-loa
   expect(fetch).not.toHaveBeenCalled();
   expect(prior.result).not.toHaveProperty('loggingOptions');
 });
+
+it('prefills a custom calf raise only with the matching remembered Smith setup', async () => {
+  const p = createHypertrophyPlan().occurrences[0].positions[0];
+  const exercise = { kind: 'authoredDescription', name: 'Standing calf raise (machine/load to calibrate)', variation: '' } as const;
+  const prescription = { ...p.targets[0], measurement: null, reps: { basis: 'total', min: 10, max: 15 } as const };
+  const prior = { ...saved, result: { reps: { value: 15, basis: 'total' as const }, rir: '3',
+    measurement: { kind: 'externalLoad' as const, convention: 'smithPlatesTotal' as const, zeroMeaning: 'validZero' as const, unit: 'lb' as const, value: '130' } } };
+  const ui = { ...props, activePanel: true, exercise, prescription, firstSetLoad: prior, refresh: vi.fn() };
+  const view = render(<SetResultRow {...ui} rememberedOptions={prior} />);
+  await screen.findByRole('button', { name: 'Log set' });
+  expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('130');
+  expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('');
+  expect(screen.getByText(/Suggested starting load:/)).toHaveTextContent('130 lb');
+  fireEvent.change(screen.getByLabelText('Set 1 load basis'), { target: { value: 'machineDisplayed' } });
+  expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('');
+  expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+  view.rerender(<SetResultRow {...ui} rememberedOptions={{ ...prior, result: { ...prior.result, measurement: null,
+    loggingOptions: { kind: 'externalLoad', convention: 'machineDisplayed', zeroMeaning: 'notAllowed' } } }} />);
+  expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('');
+  expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+});

@@ -1,14 +1,14 @@
 import type { Prisma } from '@prisma/client';
 import { executionPositions } from '../../engine/trainer2/execution-targets';
 import { currentAssignment, effectiveOccurrence } from '../../engine/trainer2/exercise-swap';
-import { sameLoggingExercise } from '../../engine/trainer2/logging-prefill';
+import { hasComparableExercise, samePerformancePosition, sameMeasurementSetup, sameLoggingExercise } from '../../engine/trainer2/logging-prefill';
 import { savedDraftDocument } from '../../trainer2-contracts/draft';
 import type { ExerciseHistoryRead } from '../../trainer2-contracts/exercise-history';
 import { canonicalJson, integrityHash } from './integrity';
 import { catalog, catalogExercise } from '../../engine/trainer2/catalog';
 import type { ExecutionRead } from '../../trainer2-contracts/execution';
 import type { PerformedResult } from '../../trainer2-contracts/set-results';
-import { compatiblePrevious } from './previous-performance';
+import { compatibleCustomHistory, compatiblePrevious } from './previous-performance';
 import { readExecution } from './execution';
 import type { ServerPrincipal } from './principal';
 
@@ -22,6 +22,7 @@ function isLegacyBackExtension(current: Position, source: Position) {
 }
 
 function historyCompatible(current: Position, source: Position, result: PerformedResult, currentResults: PerformedResult[]) {
+  if (current.exercise.kind === 'authoredDescription') return compatibleCustomHistory(current, result, currentResults);
   if (!isLegacyBackExtension(current, source)) return compatiblePrevious(current, source, result, currentResults);
   // For this exact legacy movement, bodyweight is equivalent to no plates.
   // Use that equivalence only to qualify the comparison; return the recorded
@@ -40,7 +41,12 @@ export async function readExerciseHistory(tx: Prisma.TransactionClient, principa
   const position = effectiveOccurrence(current).positions.find(p => p.id === ownedCurrent?.displayPositionId);
   if (!position) return null;
   const output: ExerciseHistoryRead = { executionId, positionId, limited: false, nextCursor: null, sessions: [] };
-  if (position.exercise.kind !== 'catalogSnapshot') return output;
+  const planId = current.initial.planId;
+  if (!hasComparableExercise(position, planId)) return output;
+  if (position.exercise.kind === 'authoredDescription' &&
+    effectiveOccurrence(current).positions.filter(p => samePerformancePosition(position, p, planId, planId)).length !== 1) {
+    return { ...output, limited: true };
+  }
   const boundary = cursor ? await tx.trainer2ExecutionFinish.findFirst({ where: { accountId: principal.accountId, executionId: cursor, finishedAt: { lte: new Date(current.initial.startedAt) } }, select: { executionId: true, finishedAt: true } }) : null;
   if (cursor && (!boundary || cursor === executionId)) return null;
   const candidates = await tx.trainer2ExecutionFinish.findMany({ where: { accountId: principal.accountId, executionId: { not: executionId }, finishedAt: { lte: new Date(current.initial.startedAt) }, ...(boundary ? { OR: [{ finishedAt: { lt: boundary.finishedAt } }, { finishedAt: boundary.finishedAt, executionId: { gt: boundary.executionId } }] } : {}) }, orderBy: [{ finishedAt: 'desc' }, { executionId: 'asc' }], take: 6, select: { executionId: true } });
@@ -49,7 +55,7 @@ export async function readExerciseHistory(tx: Prisma.TransactionClient, principa
   for (const candidate of candidates.slice(0, 5)) {
     const source = await readExecution(tx, principal, candidate.executionId);
     if (source?.lifecycle !== 'Finished' || !source.finish) continue;
-    const matches = effectiveOccurrence(source).positions.filter(p => sameLoggingExercise(p.exercise, position.exercise) || isLegacyBackExtension(position, p));
+    const matches = effectiveOccurrence(source).positions.filter(p => samePerformancePosition(position, p, planId, source.initial.planId) || isLegacyBackExtension(position, p));
     if (matches.length > 1) { output.limited = true; output.nextCursor = null; break; }
     if (!matches.length) continue;
     const match = matches[0], owned = executionPositions(source).find(p => p.displayPositionId === match.id);
@@ -64,7 +70,7 @@ export async function readExerciseHistory(tx: Prisma.TransactionClient, principa
     if (!anchor) continue;
     const sets = candidates.filter(s => {
       const r = s.result, a = anchor.result;
-      return (!r.reps || r.reps.basis === a.reps?.basis) && (!r.measurement || (r.measurement.kind === a.measurement?.kind && r.measurement.convention === a.measurement?.convention));
+      return (!r.reps || r.reps.basis === a.reps?.basis) && (!r.measurement || (!!a.measurement && sameMeasurementSetup(r.measurement, a.measurement)));
     });
     const revision = await tx.trainer2PlanRevision.findFirst({ where: { id: source.initial.revisionId, planId: source.initial.planId, accountId: principal.accountId }, select: { document: true, contentHash: true } });
     let deload: boolean | null = null;

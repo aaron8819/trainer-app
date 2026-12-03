@@ -27,6 +27,30 @@ export function compatibleLoggingLoad(m: PerformedResult['measurement'], target:
   return exercise.kind === 'catalogSnapshot' && m.kind === exercise.loadKind && m.convention === exercise.convention &&
     (m.kind !== 'externalLoad' || m.zeroMeaning === (exercise.catalogFacts?.externalZeroMeaning ?? 'validZero'));
 }
+// A custom row has no global identity. Only an unchanged, keyed row in the
+// same plan can borrow performance evidence; never compare labels alone.
+export function hasComparableExercise(position: Position, planId?: string | null) {
+  return position.exercise.kind === 'catalogSnapshot' || (!!planId && !!position.sourceKey);
+}
+
+export function samePerformancePosition(a: Position, b: Position, planId?: string | null, sourcePlanId?: string | null) {
+  if (a.exercise.kind === 'catalogSnapshot' || b.exercise.kind === 'catalogSnapshot') return sameLoggingExercise(a.exercise, b.exercise);
+  return !!planId && planId === sourcePlanId && !!a.sourceKey && sameSetOptionsPosition(a, b);
+}
+
+type MeasurementSetup = NonNullable<PerformedResult['measurement'] | PerformedResult['loggingOptions']>;
+export function sameMeasurementSetup(a: MeasurementSetup, b: MeasurementSetup) {
+  return a.kind === b.kind && a.convention === b.convention &&
+    (a.kind !== 'externalLoad' || (b.kind === 'externalLoad' && a.zeroMeaning === b.zeroMeaning));
+}
+
+// Custom suggestions need an explicit prescription or remembered setup. The
+// latter is read from a logged set, not inferred from a name or an old weight.
+export function compatibleStartingLoad(m: PerformedResult['measurement'], target: Position['targets'][number], exercise: Position['exercise'], options?: MeasurementSetup | null) {
+  if (exercise.kind === 'catalogSnapshot' || target.measurement) return compatibleLoggingLoad(m, target, exercise);
+  return !!m && !!options && sameMeasurementSetup(m, options);
+}
+
 // Suggestions only: use unrounded mass for the nearest-five calculation; positive ties round up.
 export function startingPounds(m: NonNullable<PerformedResult['measurement']>) {
   return 'value' in m ? String(Math.round((Number(m.value) / (m.unit === 'kg' ? 0.45359237 : 1)) / 5) * 5) : null;

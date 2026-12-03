@@ -11,7 +11,7 @@ import { executionPositions, originalPositions } from '@/lib/engine/trainer2/exe
 import { finishFormId } from './FinishWorkout';
 import { currentAssignment, effectiveOccurrence } from '@/lib/engine/trainer2/exercise-swap';
 import { SwapExercise } from './SwapExercise';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { exerciseHistoryRead, type ExerciseHistoryRead } from '@/lib/trainer2-contracts/exercise-history';
 import type { SavedSetResult } from '@/lib/trainer2-contracts/set-results';
@@ -22,6 +22,16 @@ import { displayPounds, loadLabel, pounds } from './pound-display';
 import { MuscleTags } from './MuscleTags';
 import { RestBar } from './RestBar';
 import { readRest, recordRest, restKey, type RestState } from './rest-state';
+
+function firstUnresolvedSet(
+  sets: ReadonlyArray<{ id: string }>,
+  results: ReadonlyMap<string, SavedSetResult>,
+  skips: readonly SetSkip[] = [],
+  excludeId?: string,
+) {
+  return sets.find(({ id }) => id !== excludeId && !results.get(id)?.result
+    && (results.has(id) || !skips.some(skip => skip.targetId === id)))?.id ?? null;
+}
 
 function queueResultLabel(result: NonNullable<SavedSetResult['result']>) {
   const load = result.measurement ? loadLabel(result.measurement).replace(/ lb (?:barbell total|per implement|machine displayed)/, ' lb') : null;
@@ -48,11 +58,25 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     return owned.targets.map((target, index) => ({ id: target.id, positionId: owned.id, position,
       target: position.targets.find(t => t.id === target.displayTargetId)!, number: index + 1 }));
   });
-  const firstUnrecorded = (results: SavedSetResult[]) => sets.find(s => !results.some(r => r.targetId === s.id && r.result) && (!execution.skips?.some(k => k.targetId === s.id) || results.some(r => r.targetId === s.id)))?.id ?? null;
+  const firstUnrecorded = (results: SavedSetResult[]) =>
+    firstUnresolvedSet(sets, new Map(results.map(r => [r.targetId, r])), execution.skips);
   const [selected, setSelected] = useState<string | null>(() => firstUnrecorded(execution.results));
   const selection = useRef({ id: selected, epoch: 0 });
-  const latestResults = useRef(execution.results);
-  useEffect(() => { latestResults.current = execution.results; }, [execution.results]);
+  const latestExecution = useRef(execution);
+  const lastConfirmedAddition = useRef<ExecutionRead | null>(null);
+  const latestResults = useRef(new Map(execution.results.map(r => [r.targetId, r])));
+  const mergeLatestResults = useCallback((results: readonly SavedSetResult[]) => {
+    const current = new Map(latestResults.current);
+    for (const result of results) {
+      if (result.version >= (current.get(result.targetId)?.version ?? 0)) current.set(result.targetId, result);
+    }
+    latestResults.current = current;
+    return current;
+  }, []);
+  useEffect(() => {
+    latestExecution.current = execution;
+    mergeLatestResults(execution.results);
+  }, [execution, mergeLatestResults]);
   const key = `trainer2-active-set:${execution.initial.accountId}:${execution.executionId}`;
   const timerKey = restKey(execution.initial.accountId, execution.executionId);
   const [optionsMount, setOptionsMount] = useState<HTMLDivElement | null>(null);
@@ -144,12 +168,26 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     const start = selection.current;
     return (results: SavedSetResult[], skips: SetSkip[] = execution.skips ?? []) => {
       if (selection.current.id !== id || selection.current.epoch !== start.epoch) return;
-      const current = new Map(results.map(r => [r.targetId, r]));
-      for (const r of latestResults.current) if (r.version > (current.get(r.targetId)?.version ?? 0)) current.set(r.targetId, r);
+      const current = mergeLatestResults(results);
       if (current.get(id)?.version !== results.find(r => r.targetId === id)?.version) return;
-      const index = sets.findIndex(s => s.id === id);
-      select([...sets.slice(index + 1), ...sets.slice(0, index)].find(s => !current.get(s.id)?.result && (!skips.some(k => k.targetId === s.id) || current.has(s.id)))?.id ?? null, true);
+      // Add Set can confirm while this save is in flight, before its read is rendered.
+      const rendered = latestExecution.current, added = lastConfirmedAddition.current;
+      const queue = added?.additions?.some(a => !rendered.additions?.some(b => b.actionId === a.actionId)) ? added : rendered;
+      const queueSkips = [...(queue.skips ?? []), ...(rendered.skips ?? []), ...skips];
+      select(firstUnresolvedSet(executionPositions(queue).flatMap(p => p.targets), current, queueSkips, id), true);
     };
+  }
+  function onSetAdded(latest: ExecutionRead) {
+    // An addition changes the queue, not the current editor or its draft.
+    // If the workout was ready to finish, reopen the first pending set instead.
+    lastConfirmedAddition.current = latest;
+    const current = mergeLatestResults(latest.results);
+    if (selection.current.id !== null) return;
+    select(firstUnresolvedSet(
+      executionPositions(latest).flatMap(position => position.targets),
+      current,
+      [...(latestExecution.current.skips ?? []), ...(latest.skips ?? [])],
+    ));
   }
   // Group consecutive saved roles only. No sorting or inferred exercise identity.
   const groups: { id: string; role: string; positions: ReturnType<typeof executionPositions> }[] = [];
@@ -228,7 +266,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
               return <button key={s.id} aria-label={`${exerciseTitle(position.exercise)}, set ${s.number}, ${saved?.result ? 'recorded' : skipped ? 'skipped' : 'unrecorded'}${inputStates[s.id] ? ', retained input' : ''}`} aria-pressed={selected === s.id}
                 className={`min-h-11 rounded-lg border px-3 py-2 text-left text-sm tabular-nums transition-colors ${selected === s.id ? 'border-black bg-black font-medium text-white' : saved?.result ? 'border-emerald-200 bg-emerald-50/40 text-emerald-900 hover:bg-emerald-50' : skipped ? 'border-dashed border-slate-400 text-slate-600 hover:bg-slate-50' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`} onClick={() => select(s.id, true)}><span className="font-semibold">{s.number}</span><span className="ml-1.5">{saved?.result ? '· ' + queueResultLabel(saved.result) : skipped ? '· Skipped' : <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full border-2 border-current align-middle" />}</span>{inputStates[s.id] ? ' •' : ''}</button>;
             })}<AddSet execution={execution} positionId={owned.id} ownershipEpoch={ownershipEpoch} locked={locked || swapActive}
-              refresh={refreshExecution} onLock={lockCallbacks.current[`add:${owned.id}`]} onAdded={id => select(id, true)} /></div>
+              refresh={refreshExecution} onLock={lockCallbacks.current[`add:${owned.id}`]} onAdded={onSetAdded} /></div>
             </ExerciseQueueDisclosure>
           </div>;
         })}

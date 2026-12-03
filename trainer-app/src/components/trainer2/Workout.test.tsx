@@ -4,7 +4,7 @@ import { randomUUID, webcrypto } from 'node:crypto';
 import { mergeExecutionRead, Workout, WorkoutPrescription } from './Workout';
 import { ExerciseSwapHistory } from './ExerciseSwapHistory';
 import { AddSet } from './AddSet';
-import { replacementContent } from '@/lib/engine/trainer2/exercise-swap';
+import { currentAssignment, replacementContent } from '@/lib/engine/trainer2/exercise-swap';
 import { catalog } from '@/lib/engine/trainer2/catalog';
 import { createHypertrophyPlan } from '@/lib/engine/trainer2/plan-builder';
 
@@ -257,11 +257,16 @@ describe('Exercise swap presentation', () => {
     expect(screen.queryByText('Exercise swap history')).not.toBeInTheDocument();
   });
 });
-function ActiveHarness({ value, read }: { value: ExecutionRead; read: () => Promise<SavedSetResult[]> }) {
+function ActiveHarness({ value, read, readExecution }: {
+  value: ExecutionRead; read: () => Promise<SavedSetResult[]>; readExecution?: () => Promise<ExecutionRead>;
+}) {
   const [execution, setExecution] = useState(value);
   const [inputs, setInputs] = useState<Record<string, boolean>>({});
   const input = useCallback((id: string, blocked: boolean) => setInputs(v => v[id] === blocked ? v : { ...v, [id]: blocked }), []);
-  return <ActiveWorkout refreshExecution={async () => execution} execution={execution} ownershipEpoch={0} locked={false} inputStates={inputs} onInputState={input} refresh={async () => { const results = await read(); setExecution(v => ({ ...v, results })); return results; }} />;
+  return <ActiveWorkout refreshExecution={async () => {
+    if (!readExecution) return execution;
+    const latest = await readExecution(); setExecution(latest); return latest;
+  }} execution={execution} ownershipEpoch={0} locked={false} inputStates={inputs} onInputState={input} refresh={async () => { const results = await read(); setExecution(v => ({ ...v, results })); return results; }} />;
 }
 function activeTransport(results: SavedSetResult[]) {
   return vi.fn().mockImplementation((_url, init) => {
@@ -334,6 +339,89 @@ it('cancels an older history page on close and ignores it after reopening', asyn
   expect(within(dialog).queryByRole('button', { name: 'Load older workouts' })).not.toBeInTheDocument();
 });
 describe('Single active set and queue', () => {
+  it.each([false, true])('returns to earlier unfinished work after logging out of order (first set explicitly skipped: %s)', async (explicitSkip) => {
+    const value = activeFixture(), results: SavedSetResult[] = [];
+    if (explicitSkip) value.skips = [{ executionId: value.executionId, targetId: value.initial.positions[0].targets[0].id, actionId: randomUUID(), skippedAt: new Date().toISOString() }];
+    const pendingEarlier = explicitSkip ? 2 : 1;
+    vi.stubGlobal('fetch', activeTransport(results));
+    render(<ActiveHarness value={value} read={async () => [...results]} />);
+    fireEvent.change(screen.getByLabelText(`Set ${pendingEarlier} Actual reps`), { target: { value: '7' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /, set 1, unrecorded/ }).at(-1)!);
+    fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
+    await waitFor(() => expect(screen.getByLabelText(`Set ${pendingEarlier} Actual reps`)).toHaveValue('7'));
+    expect(results.map(result => result.targetId)).toEqual([value.initial.positions[1].targets[0].id]);
+    expect(screen.getAllByRole('button', { name: new RegExp(`, set ${pendingEarlier}, unrecorded`) })[0]).toHaveAttribute('aria-pressed', 'true');
+    if (explicitSkip) expect(screen.getByRole('button', { name: /, set 1, skipped/ })).toHaveAttribute('aria-pressed', 'false');
+  }, 15000);
+
+  it.each(['in-progress', 'ready', 'saving-last'] as const)('appends a set without jumping ahead (%s)', async (scenario) => {
+    const value = activeFixture(), position = value.initial.positions[0];
+    const readyToFinish = scenario === 'ready', savingLast = scenario === 'saving-last';
+    if (readyToFinish || savingLast) value.skips = value.initial.positions.flatMap(p => p.targets
+      .filter(t => !savingLast || t.id !== position.targets[0].id).map(t => ({
+      executionId: value.executionId, targetId: t.id, actionId: randomUUID(), skippedAt: new Date().toISOString(),
+    })));
+    const latest = structuredClone(value), targetId = randomUUID(), hash = 'b'.repeat(64);
+    const displayPosition = value.initial.occurrence.positions[0];
+    const results: SavedSetResult[] = [], transport = activeTransport(results);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url, init) => {
+      if (!String(url).endsWith('/add-set')) return transport(url, init);
+      const command = JSON.parse(init.body);
+      latest.additions = [{ executionId: value.executionId, actionId: command.actionId, contentHash: hash,
+        recordedAt: new Date().toISOString(), content: {
+          policyVersion: 'trainer2-add-set-v1', positionId: position.id, ordinal: 3,
+          target: { ...displayPosition.targets[1], id: targetId, required: true, classification: 'working' },
+          exercise: displayPosition.exercise, assignment: currentAssignment(value, position.id),
+        } }];
+      return response({ replayed: false, outcomeCursor: '1', outcome: { status: 'Accepted', commandType: 'AddSet',
+        actionId: command.actionId, acceptedSequence: '1',
+        result: { executionId: value.executionId, positionId: position.id, targetId, ordinal: 3, contentHash: hash } } });
+    }));
+    let finishSave!: (results: SavedSetResult[]) => void;
+    const read = savingLast ? vi.fn(() => new Promise<SavedSetResult[]>(resolve => { finishSave = resolve; })) : vi.fn(async () => [...results]);
+    render(<ActiveHarness value={value} read={read} readExecution={async () => latest} />);
+    if (savingLast) {
+      fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
+      const log = screen.getByRole('button', { name: 'Log set' });
+      await waitFor(() => expect(log).toBeEnabled());
+      fireEvent.click(log);
+      await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    } else if (readyToFinish) {
+      expect(screen.getByRole('heading', { name: 'Ready to finish' })).toBeVisible();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Show sets' })[0]);
+    } else {
+      fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
+    }
+    const add = screen.getAllByRole('button', { name: '+ Add set' })[0];
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    const added = await screen.findByRole('button', { name: /, set 3, unrecorded/ });
+    if (readyToFinish) {
+      expect(added).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByLabelText('Set 3 Actual reps')).toBeVisible();
+    } else if (savingLast) {
+      expect(added).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('7');
+      await act(async () => finishSave([...results]));
+      expect(await screen.findByLabelText('Set 3 Actual reps')).toBeVisible();
+      expect(added).toHaveAttribute('aria-pressed', 'true');
+      expect(results.map(result => result.targetId)).toEqual([position.targets[0].id]);
+    } else {
+      expect(added).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('7');
+      for (const setNumber of [1, 2]) {
+        fireEvent.change(screen.getByLabelText(`Set ${setNumber} Actual reps`), { target: { value: '8' } });
+        const log = screen.getByRole('button', { name: 'Log set' });
+        await waitFor(() => expect(log).toBeEnabled());
+        fireEvent.click(log);
+        await screen.findByLabelText(`Set ${setNumber + 1} Actual reps`);
+      }
+      expect(added).toHaveAttribute('aria-pressed', 'true');
+      expect(results.map(result => result.targetId)).toEqual(position.targets.map(target => target.id));
+    }
+  }, 15000);
+
   it('renders one editor, preserves drafts by identity, and restores selection on remount', async () => {
     const value = activeFixture(), read = vi.fn().mockResolvedValue([]);
     const view = render(<ActiveHarness value={value} read={read} />);

@@ -14,6 +14,8 @@ Authored prescription loads retain their exact starting measurement. Compatible 
 
 Each exercise occurrence in `ActiveWorkout.tsx` collapses its queue details when all sets resolve. The title and logged count remain visible with Show sets for manual reopening. Reopening survives unrelated renders; added or cleared unresolved targets reveal details. Hidden contents and identity-keyed set controllers remain mounted, and duplicate exercise occurrences have independent disclosure state.
 
+Selecting a later queue item does not skip earlier work. After a confirmed new result or explicit skip, the active card returns to the first unresolved set in workout order, excluding explicitly skipped sets. A confirmation cannot take over from a newer manual selection. Add set appends to its exercise without changing the active card or its draft. If no set was active because the workout was ready to finish, the first unresolved set becomes active.
+
 ## Prototype adaptations
 
 - Keep the disposable/protected-trial warning, exact target text, measurement conventions, recovery controls and Set options.

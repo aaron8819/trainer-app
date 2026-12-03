@@ -225,10 +225,15 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   assert.deepEqual(resumed.swaps, swapped.swaps);
   assert.deepEqual(resumed.results, swapped.results);
   assert.deepEqual(resumed.skips, swapped.skips);
+  // Add to the earlier occurrence while editing set 1 of the later one.
+  await queue.getByRole('button', { name: 'Show sets', exact: true }).first().click();
   const chipsBefore = await queue.getByRole('button', { name: /, set \d+,/ }).count();
-  // The completed first occurrence is collapsed again after leaving and resuming.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await active.getByLabel('Set 1 Actual reps', { exact: true }).fill('10');
   await queue.getByRole('button', { name: '+ Add set', exact: true }).first().click();
   await expect(queue.getByRole('button', { name: /, set \d+,/ })).toHaveCount(chipsBefore + 1);
+  await expect(active.getByRole('heading', { name: '45-Degree Back Extension', exact: true })).toBeVisible();
+  await expect(active.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('10');
   await page.getByRole('button', { name: '+ Add exercise', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Add exercise', exact: true });
   await picker.getByLabel('Search exercises').fill('machine crunch');
@@ -239,11 +244,11 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   await expect(queue.getByRole('button', { name: /Machine Crunch, set 1,/ })).toBeVisible();
   pass('Real swap and restore commands, assignment readback, Add set and Add exercise update queue and counts');
 
-  // Add set/exercise deliberately selects the addition; reselect the retained swap.
+  // Add exercise deliberately selects the new occurrence; reselect the retained swap.
   const swappedName = exerciseTitle(keptSwap.content.exercise);
   const swappedTarget = keptSwap.content.targets[0].id;
   const swappedChip = queue.getByRole('button', {
-    name: `${swappedName}, set 1, unrecorded`, exact: true,
+    name: `${swappedName}, set 1, unrecorded, retained input`, exact: true,
   });
   await swappedChip.click();
   await expect(swappedChip).toHaveAttribute('aria-pressed', 'true');
@@ -269,6 +274,10 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   await expect(queue.getByRole('button', {
     name: `${swappedName}, set 1, recorded`, exact: true,
   })).toBeVisible();
+  await expect(queue.getByRole('button', {
+    name: `${exerciseTitle(resumed.initial.occurrence.positions[0].exercise)}, set ${prescribedTargets.length + 1}, unrecorded`, exact: true,
+  })).toHaveAttribute('aria-pressed', 'true');
+  pass('Mobile queue keeps the active draft when a set is added and returns to earlier pending work after logging out of order');
   const logged = await validateExecutionRead(await read(), accountId, executionId);
   assert.equal(logged.results.length, selected.results.length + 1);
   assert.deepEqual(logged.results.filter(result => result.targetId !== swappedTarget), selected.results);

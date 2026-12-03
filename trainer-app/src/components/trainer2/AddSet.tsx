@@ -8,7 +8,7 @@ import { fetchWithRecovery } from './request-recovery';
 
 export function AddSet({ execution, positionId, ownershipEpoch, locked, refresh, onLock, onAdded }: {
   execution: ExecutionRead; positionId: string; ownershipEpoch: number; locked: boolean;
-  refresh: () => Promise<ExecutionRead>; onLock?: (value: boolean) => void; onAdded?: (id: string) => void;
+  refresh: () => Promise<ExecutionRead>; onLock?: (value: boolean) => void; onAdded?: (latest: ExecutionRead) => void;
 }) {
   const [pending, setPending] = useState<AddSetCommand | null>(null), [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(''), [ready, setReady] = useState(false);
@@ -49,7 +49,7 @@ export function AddSet({ execution, positionId, ownershipEpoch, locked, refresh,
       const fact = latest.additions?.find(a => a.actionId === command.actionId);
       if (!fact || fact.content.target.id !== outcome.result.targetId || fact.content.ordinal !== outcome.result.ordinal || fact.contentHash !== outcome.result.contentHash) throw new Error('Unconfirmed addition');
       sessionStorage.removeItem(key); setPending(null); setMessage('');
-      if (latest.lifecycle === 'Open') onAdded?.(fact.content.target.id);
+      if (latest.lifecycle === 'Open') onAdded?.(latest);
     } catch { if (alive.current) setMessage('Set addition could not be confirmed. Check again with the original request.'); }
     finally { flight.current = false; if (alive.current) setBusy(false); }
   }

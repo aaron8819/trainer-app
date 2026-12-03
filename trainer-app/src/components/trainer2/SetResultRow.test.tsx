@@ -735,3 +735,18 @@ it('prefills a custom calf raise only with the matching remembered Smith setup',
   expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('');
   expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
 });
+
+it('does not preload a historical custom weight on an added later set', async () => {
+  const p = createHypertrophyPlan().occurrences[0].positions[0];
+  const exercise = { kind: 'authoredDescription', name: 'Standing calf raise (machine/load to calibrate)', variation: '' } as const;
+  const prescription = { ...p.targets[0], measurement: null };
+  const prior = { ...saved, result: { reps: { value: 15, basis: 'total' as const }, rir: '3',
+    measurement: { kind: 'externalLoad' as const, convention: 'smithPlatesTotal' as const, zeroMeaning: 'validZero' as const, unit: 'lb' as const, value: '130' } } };
+  render(<SetResultRow {...props} number={2} activePanel sessionAdded exercise={exercise} prescription={prescription}
+    firstSetLoad={prior} rememberedOptions={prior} refresh={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Log set' });
+  expect(screen.getByLabelText('Set 2 Actual load')).toHaveValue('');
+  expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('Set 2 load basis'), { target: { value: 'machineDisplayed' } });
+  expect(screen.getByLabelText('Set 2 Actual load')).toHaveValue('');
+});

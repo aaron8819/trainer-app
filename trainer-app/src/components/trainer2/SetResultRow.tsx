@@ -148,7 +148,7 @@ export function SetResultRow({ optionsMount, sessionAdded = false, assignment, a
     f.reps = prescription && prescription.reps.min === prescription.reps.max ? String(prescription.reps.min) : '';
     // Prefill current intent only for an unresolved set; saved results and drafts own actuals.
     f.rir = prescription?.rir ?? '';
-    if ((number === 1 || sessionAdded) && !m && prescription && exercise && firstSetLoad?.result?.measurement &&
+    if ((number === 1 || (sessionAdded && exercise?.kind === 'catalogSnapshot')) && !m && prescription && exercise && firstSetLoad?.result?.measurement &&
       compatibleStartingLoad(firstSetLoad.result.measurement, prescription, exercise, remembered?.measurement ?? remembered?.loggingOptions) && firstSetLoad.result.measurement.kind === f.kind &&
       (!firstSetLoad.result.reps || firstSetLoad.result.reps.basis === f.basis || exercise.kind === 'catalogSnapshot') &&
       (firstSetLoad.result.measurement.kind !== 'externalLoad' || (firstSetLoad.result.measurement.convention === f.convention && firstSetLoad.result.measurement.zeroMeaning === f.zeroMeaning))) f.load = startingPounds(firstSetLoad.result.measurement) ?? '';

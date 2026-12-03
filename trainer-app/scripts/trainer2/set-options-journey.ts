@@ -132,6 +132,16 @@ export async function setOptionsJourney({ page, base, artifact, planId: previous
   pass('Lower B History shows both unchanged bodyweight sets from the finished Lower A Romanian deadlift legacy swap');
   await history.getByRole('button', { name: 'Close history', exact: true }).click();
   await close(lowerB.executionId);
+  // Finishing the last workout does not complete the program. Close the final
+  // week through the same command as the app before activating the next fixture.
+  const finalWeek = await readNextWorkout(reader, principal, planId);
+  if (finalWeek.lifecycle !== 'Completed') {
+    assert(finalWeek.week.final && finalWeek.week.ready, 'Earlier fixture is ready to complete');
+    accepted(await advanceWeek(db, principal, { ...envelope(), commandType: 'AdvanceWeek', target: { planId },
+      expected: { planRevisionId: finalWeek.revisionId, acceptedSequence: finalWeek.acceptedSequence,
+        weekIndex: finalWeek.week.index, firstOccurrenceId: finalWeek.week.firstOccurrenceId }, intent: {} }));
+  }
+  assert.equal((await readNextWorkout(reader, principal, planId)).lifecycle, 'Completed');
 
   // Builder row keys persist between weeks even though each position and target
   // gets a fresh ID. This is the actual setup used by custom recurring exercises.

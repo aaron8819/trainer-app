@@ -7,7 +7,7 @@ import type { PrismaClient } from '@prisma/client';
 import { assertPoundSurface, lbOnlyBuilderJourney } from './lb-only-journey';
 import { validateExecutionRead } from '../../src/lib/trainer2-contracts/execution';
 import { exerciseTitle } from '../../src/components/trainer2/exercise-title';
-import { currentAssignment } from '../../src/lib/engine/trainer2/exercise-swap';
+import { currentAssignment, executionPositions } from '../../src/lib/engine/trainer2/exercise-swap';
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 export async function loggerJourney({ page, base, home, artifact, accountId, planId, executionId, db, reader, principal, pass }: {
@@ -253,7 +253,16 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   await swappedChip.click();
   await expect(swappedChip).toHaveAttribute('aria-pressed', 'true');
   await expect(active.getByRole('heading', { name: swappedName, exact: true })).toBeVisible();
-  const selected = await validateExecutionRead(await read(), accountId, executionId);
+  let selected = await validateExecutionRead(await read(), accountId, executionId);
+  let swappedTargets = executionPositions(selected).find(position => position.id === keptSwap.positionId)!.targets;
+  if (swappedTargets.length === 1) {
+    // Ensure the scenario can distinguish staying within the later exercise from jumping back.
+    await swappedChip.locator('..').getByRole('button', { name: '+ Add set', exact: true }).click();
+    await expect(queue.getByRole('button', { name: `${swappedName}, set 2, unrecorded`, exact: true })).toBeVisible();
+    selected = await validateExecutionRead(await read(), accountId, executionId);
+    swappedTargets = executionPositions(selected).find(position => position.id === keptSwap.positionId)!.targets;
+  }
+  assert(swappedTargets.length > 1);
   assert.equal(currentAssignment(selected, keptSwap.positionId).actionId, keptSwap.actionId);
   assert.equal(currentAssignment(selected, keptSwap.positionId).version, keptSwap.version);
   assert(!selected.results.some(result => result.targetId === swappedTarget));
@@ -274,13 +283,22 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   await expect(queue.getByRole('button', {
     name: `${swappedName}, set 1, recorded`, exact: true,
   })).toBeVisible();
-  await expect(queue.getByRole('button', {
+  const earlierPending = queue.getByRole('button', {
     name: `${exerciseTitle(resumed.initial.occurrence.positions[0].exercise)}, set ${prescribedTargets.length + 1}, unrecorded`, exact: true,
-  })).toHaveAttribute('aria-pressed', 'true');
-  pass('Mobile queue keeps the active draft when a set is added and returns to earlier pending work after logging out of order');
+  });
+  for (let setNumber = 2; setNumber <= swappedTargets.length; setNumber++) {
+    await expect(active.getByRole('heading', { name: swappedName, exact: true })).toBeVisible();
+    await expect(earlierPending).toHaveAttribute('aria-pressed', 'false');
+    await active.getByLabel(`Set ${setNumber} Actual reps`, { exact: true }).fill('10');
+    await active.getByLabel(`Set ${setNumber} Actual load`, { exact: true }).fill('25');
+    await active.getByRole('button', { name: 'Log set', exact: true }).click();
+  }
+  await expect(earlierPending).toHaveAttribute('aria-pressed', 'true');
+  pass('Mobile queue keeps the active draft when adding sets, finishes the later exercise, then returns to earlier pending work');
   const logged = await validateExecutionRead(await read(), accountId, executionId);
-  assert.equal(logged.results.length, selected.results.length + 1);
-  assert.deepEqual(logged.results.filter(result => result.targetId !== swappedTarget), selected.results);
+  assert.equal(logged.results.length, selected.results.length + swappedTargets.length);
+  const loggedTargetIds = new Set(swappedTargets.map(target => target.id));
+  assert.deepEqual(logged.results.filter(result => !loggedTargetIds.has(result.targetId)), selected.results);
   const loggedSwap = logged.results.find(result => result.targetId === swappedTarget);
   assert.deepEqual(loggedSwap?.result?.measurement, { kind: 'addedLoad', convention: 'addedExternal',
     zeroMeaning: 'noAddedLoad', value: '25', unit: 'lb' });

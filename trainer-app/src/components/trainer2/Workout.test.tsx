@@ -339,7 +339,7 @@ it('cancels an older history page on close and ignores it after reopening', asyn
   expect(within(dialog).queryByRole('button', { name: 'Load older workouts' })).not.toBeInTheDocument();
 });
 describe('Single active set and queue', () => {
-  it.each([false, true])('returns to earlier unfinished work after logging out of order (first set explicitly skipped: %s)', async (explicitSkip) => {
+  it.each([false, true])('finishes the current exercise before returning to earlier work (first set explicitly skipped: %s)', async (explicitSkip) => {
     const value = activeFixture(), results: SavedSetResult[] = [];
     if (explicitSkip) value.skips = [{ executionId: value.executionId, targetId: value.initial.positions[0].targets[0].id, actionId: randomUUID(), skippedAt: new Date().toISOString() }];
     const pendingEarlier = explicitSkip ? 2 : 1;
@@ -349,8 +349,15 @@ describe('Single active set and queue', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /, set 1, unrecorded/ }).at(-1)!);
     fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
-    await waitFor(() => expect(screen.getByLabelText(`Set ${pendingEarlier} Actual reps`)).toHaveValue('7'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /, set 2, unrecorded/ }).at(-1))
+      .toHaveAttribute('aria-pressed', 'true'));
     expect(results.map(result => result.targetId)).toEqual([value.initial.positions[1].targets[0].id]);
+    fireEvent.change(screen.getByLabelText('Set 2 Actual reps'), { target: { value: '10' } });
+    const log = screen.getByRole('button', { name: 'Log set' });
+    await waitFor(() => expect(log).toBeEnabled());
+    fireEvent.click(log);
+    await waitFor(() => expect(screen.getByLabelText(`Set ${pendingEarlier} Actual reps`)).toHaveValue('7'));
+    expect(results.map(result => result.targetId)).toEqual(value.initial.positions[1].targets.map(target => target.id));
     expect(screen.getAllByRole('button', { name: new RegExp(`, set ${pendingEarlier}, unrecorded`) })[0]).toHaveAttribute('aria-pressed', 'true');
     if (explicitSkip) expect(screen.getByRole('button', { name: /, set 1, skipped/ })).toHaveAttribute('aria-pressed', 'false');
   }, 15000);

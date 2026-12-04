@@ -7,7 +7,8 @@ import type { PrismaClient } from '@prisma/client';
 import { assertPoundSurface, lbOnlyBuilderJourney } from './lb-only-journey';
 import { validateExecutionRead } from '../../src/lib/trainer2-contracts/execution';
 import { exerciseTitle } from '../../src/components/trainer2/exercise-title';
-import { currentAssignment, executionPositions } from '../../src/lib/engine/trainer2/exercise-swap';
+import { currentAssignment } from '../../src/lib/engine/trainer2/exercise-swap';
+import { executionPositions } from '../../src/lib/engine/trainer2/execution-targets';
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 export async function loggerJourney({ page, base, home, artifact, accountId, planId, executionId, db, reader, principal, pass }: {

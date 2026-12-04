@@ -174,7 +174,12 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       const rendered = latestExecution.current, added = lastConfirmedAddition.current;
       const queue = added?.additions?.some(a => !rendered.additions?.some(b => b.actionId === a.actionId)) ? added : rendered;
       const queueSkips = [...(queue.skips ?? []), ...(rendered.skips ?? []), ...skips];
-      select(firstUnresolvedSet(executionPositions(queue).flatMap(p => p.targets), current, queueSkips, id), true);
+      const positions = executionPositions(queue);
+      // Visiting another exercise only defers earlier work. Finish this occurrence
+      // first, even when different occurrences have the same exercise name.
+      const currentPosition = positions.find(position => position.targets.some(target => target.id === id));
+      const nextInPosition = firstUnresolvedSet(currentPosition?.targets ?? [], current, queueSkips, id);
+      select(nextInPosition ?? firstUnresolvedSet(positions.flatMap(p => p.targets), current, queueSkips, id), true);
     };
   }
   function onSetAdded(latest: ExecutionRead) {

@@ -58,6 +58,16 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
       }
     }
     await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('[data-trainer2-shell]')).toHaveAttribute('data-theme', 'Dark');
+    await expect(page.getByRole('region', { name: 'Week progress' })).toHaveCSS('background-color', 'rgb(38, 62, 50)');
+    await expect(page.getByRole('link', { name: 'Resume workout', exact: true })).toHaveCSS('background-color', 'rgb(212, 246, 123)');
+    const pending = page.getByRole('button', { name: /Select Lower B/ });
+    await expect(pending.locator('span').first()).toHaveCSS('background-color', 'rgb(48, 72, 60)');
+    await expect(pending.getByText(/^Pending/)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await page.screenshot({ path: resolve(artifact, 'Today-dark.png') });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(page.locator('[data-trainer2-shell]')).not.toHaveAttribute('data-theme', 'Dark');
     pass('Studio tabs display the saved block and verified history at desktop and mobile widths');
 
   }

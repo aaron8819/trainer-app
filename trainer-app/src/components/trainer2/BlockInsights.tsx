@@ -125,11 +125,11 @@ function History({ timeline }: { timeline: ReturnType<typeof blockTimeline> }) {
       </summary>
       {session.lifts.map(lift => <div className="my-3" key={lift.position.id}>
         <p><strong>{exerciseTitle(lift.position.exercise)}</strong> · {lift.logged} working sets logged</p>
-        {lift.reps ? <figure className="my-2 rounded-xl bg-[#eaf1e2] p-3">
+        {lift.reps ? <figure className="my-2 rounded-xl bg-[var(--pilot-soft,#eaf1e2)] p-3">
           <figcaption>Planned working reps at the same load</figcaption>
           {lift.reps.map((count, i) => <div key={i} className="mt-2 flex items-center gap-2">
             <span>W{session.week - 1 + i}</span>
-            <span className="grow" aria-hidden="true"><span className="block h-2 rounded-full bg-[#285543]"
+            <span className="grow" aria-hidden="true"><span className="block h-2 rounded-full bg-[light-dark(#285543,#d4f67b)]"
               style={{ width: (100 * count / Math.max(...lift.reps!)) + '%' }} /></span>
             <strong>{count} reps</strong>
           </div>)}

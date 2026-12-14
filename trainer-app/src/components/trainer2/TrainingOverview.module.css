@@ -185,7 +185,12 @@
 
 .trainingTitle .historyLink { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
 
-.screen[data-studio] { --ink:#18342c; --muted:#52665b; --line:#dae4da; }
+.screen[data-studio] .card, .screen[data-studio] .secondary { background: var(--pilot-card); }
+.screen[data-studio] .exerciseInformation > div { background: var(--pilot-soft); }
+.screen[data-studio] :is(.exerciseInformation p,.chevron,.prescriptions p) { color: var(--muted); }
+.screen[data-studio] .exerciseCards details[open] summary { border-color: var(--line); }
+.screen[data-studio] .primary { background: light-dark(#18342c,#d4f67b); color: light-dark(white,#18342c); }
+.screen[data-studio] .previewActions > section { background: var(--pilot-card); }
 .screen[data-studio] .hero { background:linear-gradient(115deg,#18342c,#285543); color:white; border:none; border-radius:22px; }
 .screen[data-studio] .hero :is(.eyebrow,.support) { color:#eaf1e2; }
 .screen[data-studio] .hero :is(.primary,.selected,.progress span) { background:#d4f67b; color:#18342c; }
@@ -222,7 +227,7 @@
 .session .workoutPreview > div:first-child > .support { color: #f2f8ee; text-shadow: 0 1px 3px #102c25; }
 .session .previewActions { gap: 10px; margin-top: 12px; }
 .session .previewActions:empty { display: none; }
-.session .previewActions .primary { background: #d4f67b; color: #18342c; min-height: 52px; border: none; }
+.screen[data-studio] .session .previewActions .primary { background: #d4f67b; color: #18342c; min-height: 52px; border: none; }
 .session .previewActions > section { color: var(--ink); border-radius: 14px; background: white; }
 .session .previewActions > section:has(> div) { padding: 14px; }
 .session .previewFeedback { min-height: 0; color: white; }
@@ -232,9 +237,12 @@
 }
 .session .exerciseNumber { background: #eaf1e2; color: #18342c; border-radius: 12px; }
 .session .exerciseCards details { border-color: var(--line); }
-.screen[data-studio] .layout .hero { background: #e7efde; color: var(--ink); }
-.screen[data-studio] .layout .hero :is(.eyebrow,.support) { color: #39513e; }
-.screen[data-studio] .layout .hero :is(.primary,.progress span) { background: var(--ink); color: white; }
+.screen[data-studio] .layout .hero { background: light-dark(#e7efde,#263e32); color: var(--ink); }
+.screen[data-studio] .layout .hero :is(.eyebrow,.support) { color: light-dark(#39513e,#c2d5cc); }
+.screen[data-studio] .layout .hero .progress { background: light-dark(#c8d3ba,#496452); }
+.screen[data-studio] .layout .hero .progress span { background: light-dark(#18342c,#d4f67b); }
+.screen[data-studio] .layout .hero .primary { background:transparent; color:var(--ink); border-color:currentColor; }
+.screen[data-studio] .number { background: light-dark(#efefe8,#30483c); color: var(--ink); }
 .screen[data-studio] .active .number { background: #18342c; color: #d4f67b; }
 .budget summary { cursor: pointer; font-weight: 650; min-height: 44px; padding-block: 10px; }
 .budget .meter { margin-block: 8px 12px; background: #18342c; color: white; border-radius: 16px; padding: 14px; }
@@ -284,6 +292,7 @@
 .day {color:#d4f67b;font-size:12px;font-weight:720;letter-spacing:.09em;text-transform:uppercase}
 .adjust {font-size:14px;font-weight:600;color:#d4f67b;min-height:44px;gap:5px;width:fit-content}
 .adjust svg {width:17px}
+.screen[data-studio] .adjust { color:#d4f67b; }
 .session .adjust + .previewActions {margin-top:8px}
 .session .previewActions .primary {display:flex;justify-content:center;align-items:center;gap:10px;border-radius:14px;min-height:52px;font-size:16px;font-weight:600}
 .session .previewActions .actionIcon {display:none}
@@ -300,7 +309,7 @@
 .session .exerciseSummary h4 {font-size:16px;font-weight:680;line-height:1.17}
 .session .exerciseSummary span {font-size:13px;color:var(--muted)}
 .session .exerciseHeading h3 {font-size:22px;letter-spacing:-.035em;font-weight:680}
-.session .exerciseHeading button {color:var(--ink)}
+.screen[data-studio] .session .exerciseHeading button {color:var(--ink)}
 .screen[data-studio] .choices {gap:0;background:var(--pilot-card);padding:8px;border-radius:20px}
 .screen[data-studio] .choices .choice {border:0;background:transparent;color:var(--ink)}
 .screen[data-studio] .choices .active {background:var(--pilot-soft)}
@@ -353,6 +362,7 @@
 .report summary :is(small,span) {font-size:13px;color:var(--muted)}
 .signals,.switcher,.chart {display:flex;gap:6px;margin-block:14px}
 .report :is(.signals,.switcher) button {flex:1;min-width:0;padding:10px 0;background:var(--pilot-soft);color:var(--ink);font-size:12px;border:0;border-radius:14px}
+.screen[data-studio] .signals button:disabled { opacity:1; color:var(--muted); background:var(--pilot-paper); }
 .report .signals b {display:block;font-size:24px}
 .report :is(.signals,.switcher) button[aria-pressed=true] {background:#18342c;color:#d4f67b}
 .chart {align-items:end;overflow-x:auto}

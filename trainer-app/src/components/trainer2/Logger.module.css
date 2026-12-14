@@ -209,13 +209,22 @@
 .startingLoadHint strong { color: #171a18; font-weight: 650; }
 
 .screen[data-studio] { --ink:#18342c; --muted:#52665b; --line:#dae4da; color:var(--ink); }
-.screen[data-studio]::before { background:#f6f6f0; }
+.screen[data-studio]::before { background:var(--pilot-paper); }
 .screen[data-studio] .card { border-color:var(--line); border-radius:22px; }
 .screen[data-studio] .target { background:#eaf1e2; color:#18342c; padding:12px; border-radius:12px; }
 .screen[data-studio] .actions > :first-child,
-.screen[data-studio] .rir button[aria-pressed="true"] { background:#18342c; color:white; }
-.screen[data-studio] .valueControl .step,
-.screen[data-studio] .increments .step { background:#eaf1e2; color:#18342c; }
+.screen[data-studio] .rir button[aria-pressed="true"] { background:light-dark(#18342c,#d4f67b); color:light-dark(white,#18342c); }
+.screen[data-studio] .queueRow :is([aria-label^="Primary muscle"], [aria-label^="Secondary muscle"]) { background:var(--pilot-soft); color:var(--ink); }
+.screen[data-studio] .card [role="progressbar"] { background:light-dark(#e1e6de,#496452); }
+.screen[data-studio] .card [role="progressbar"] > div { background:light-dark(#18342c,#d4f67b); }
+.screen[data-studio] .sessionBar button { background:transparent; }
+.screen[data-studio] .card details[data-coach] { background:var(--pilot-soft); color:var(--ink); }
+.screen[data-studio] .card details[data-coach][open] { background:#18342c; color:white; }
+.screen[data-studio] :is(.increments .step, .valueControl .step) { background:var(--pilot-soft); color:var(--ink); border-color:var(--line); }
+.screen[data-studio] :is(.sheetHead, .numeric, dialog, .valueControl, .valueReadout) { background:var(--pilot-card); color:var(--ink); }
+.screen[data-studio] :is(.startingLoadHint, .feedback, .secondary summary, .secondary button) { color:var(--muted); }
+.screen[data-studio] .startingLoadHint strong { color:var(--ink); }
+.screen[data-studio] .queueSets > button:not([aria-pressed="true"]) { background:var(--pilot-soft); color:var(--ink); border-color:var(--line); }
 .screen[data-studio] .queueSets > button[aria-pressed="true"] { background:#d4f67b; color:#18342c; }
 
 .screen[data-studio] .timer { background: #18342c; border-color: #18342c; }
@@ -224,10 +233,10 @@
 .screen[data-studio] .timer button { background: #284b40; color: white; border-color: #597469; }
 .screen[data-studio] .timer .dismiss { background: #d4f67b; color: #18342c; }
 .screen[data-studio] .timer button:focus-visible { outline-color: white; }
-.screen[data-studio] .queueRow { background: white; border-radius: 20px; box-shadow: none; }
+.screen[data-studio] .queueRow { background: var(--pilot-card); border-radius: 20px; box-shadow: none; }
 .screen[data-studio] .queueRow:has([aria-pressed=true]) { border-color: #4b725c; }
-.screen[data-studio] .queueSets > button:not([aria-pressed]) { color: #285543; }
-.screen[data-studio] .queueRow > button[aria-expanded] { color: #285543; }
+.screen[data-studio] .queueSets > button:not([aria-pressed]) { color: light-dark(#285543,#cbe4bf); }
+.screen[data-studio] .queueRow > button[aria-expanded] { color: light-dark(#285543,#cbe4bf); }
 @media (min-width: 980px) {
   .screen[data-studio]:has(> .queue) {
     display: grid; max-width: none; grid-template-columns: minmax(0,1.45fr) minmax(0,1fr);

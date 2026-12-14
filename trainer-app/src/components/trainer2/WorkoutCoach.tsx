@@ -32,7 +32,7 @@ export function WorkoutCoach({ execution, positionId, rack, increment }: { incre
   const bar = goal?.load?.kind === 'externalLoad' && goal.load.convention === 'barbellTotal' && goal.load.unit === 'lb';
   const unbuildable = bar && goal.increment === 'applied' && goal.load && 'value' in goal.load &&
     !platePlan(Number(goal.load.value), rack)?.exact;
-  return <details className="mt-2 rounded-xl bg-[#eaf1e2] px-3 text-[#18342c] open:bg-[#18342c] open:text-white" onToggle={event => {
+  return <details data-coach className="mt-2 rounded-xl px-3" onToggle={event => {
     setData(null);
     setFailed(false);
     setOpen(event.currentTarget.open);

@@ -49,7 +49,7 @@ export function PlateGuide({weight,rack,onApply}:{
         plates:used?equipment.plates.filter(v=>v!==p):[...equipment.plates,p],
       })}>{p}</button>;
     })}</div>
-    <small>Assumes matching pairs, with no collar weight. Check the bar and available pairs before loading.</small>
+    <small>Assumes matching pairs, with no collar weight. Applying keeps this rack until you leave the workout.</small>
     <button type="button" className={styles.primary} disabled={!result?.exact}
       onClick={()=>onApply(Number(total),equipment)}>Use {result?.exact?total+' lb':'weight'}</button>
   </div>

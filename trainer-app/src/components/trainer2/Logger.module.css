@@ -217,3 +217,25 @@
 .screen[data-studio] .valueControl .step,
 .screen[data-studio] .increments .step { background:#eaf1e2; color:#18342c; }
 .screen[data-studio] .queueSets > button[aria-pressed="true"] { background:#d4f67b; color:#18342c; }
+
+.screen[data-studio] .timer { background: #18342c; border-color: #18342c; }
+.screen[data-studio] .timer :is(.time,.timerIcon) { color: #d4f67b; }
+.screen[data-studio] .timerLabel { color: #fff; }
+.screen[data-studio] .timer button { background: #284b40; color: white; border-color: #597469; }
+.screen[data-studio] .timer .dismiss { background: #d4f67b; color: #18342c; }
+.screen[data-studio] .timer button:focus-visible { outline-color: white; }
+.screen[data-studio] .queueRow { background: white; border-radius: 20px; box-shadow: none; }
+.screen[data-studio] .queueRow:has([aria-pressed=true]) { border-color: #4b725c; }
+.screen[data-studio] .queueSets > button:not([aria-pressed]) { color: #285543; }
+.screen[data-studio] .queueRow > button[aria-expanded] { color: #285543; }
+@media (min-width: 980px) {
+  .screen[data-studio]:has(> .queue) {
+    display: grid; max-width: none; grid-template-columns: minmax(0,1.45fr) minmax(0,1fr);
+    column-gap: 24px; grid-auto-rows: max-content; align-items: start;
+  }
+  .screen[data-studio]:has(> .queue) > * { grid-column: 1; min-width: 0; }
+  .screen[data-studio]:has(> .queue) > .queue {
+    grid-column: 2; grid-row: 1 / span 5; position: sticky; top: 12px;
+    max-height: calc(100dvh - 24px); overflow: auto; padding: 5px; margin-top: 0;
+  }
+}

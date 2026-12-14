@@ -2,6 +2,7 @@ import { AdmissionInfrastructureError, infrastructureReason } from './admission-
 import { previewExerciseSwap, swapExercise } from './exercise-swap';
 import { skipSet } from './skip-set';
 import { readExecutionWithPrevious } from './previous-performance';
+import { readCoachingEvidence } from './coaching';
 import { readExerciseHistory } from './exercise-history';
 import { skipOccurrence } from './skip-occurrence';
 import { discardEmptyExecution } from './discard-execution';
@@ -13,7 +14,7 @@ import { requestContext } from './access';
 import { assertSessionMutationOrigin } from './authentication';
 import { DraftAccessError } from './principal';
 import { ActionCollision, CommandFailure } from './command';
-import { InvalidStartSnapshot, readNextWorkout, startOccurrence } from './execution';
+import { InvalidStartSnapshot, readExecution, readNextWorkout, startOccurrence } from './execution';
 import { addSet } from './add-set';
 import { addExercise } from './add-exercise';
 import { advanceWeek } from './advance-week';
@@ -27,13 +28,25 @@ export async function executionHttp(request: Request, operation: 'AmendPendingEx
   try {
     if ((operation === 'PreviewExerciseSwap' || operation === 'PreviewPendingExerciseAmendment')) assertSessionMutationOrigin(request);
     const purpose = operation === 'AmendPendingExercise' || operation === 'AdvanceWeek' || operation === 'AddExercise' || operation === 'AddSet' || operation === 'SwapExercise' || operation === 'SkipSet' || operation === 'SkipOccurrence' || operation === 'DiscardEmptyExecution' || operation === 'CorrectHistoricalSetResult' || operation === 'StartOccurrence' || operation === 'SaveSetResult' || operation === 'FinishExecution' ? 'write' : 'read';
-    const { db, principal } = (operation === 'PreviewExerciseSwap' || operation === 'PreviewPendingExerciseAmendment') || operation === 'ReadExerciseHistory' ? await requestContext(request, purpose, false) : await requestContext(request, purpose);
+    const insights = process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' && operation === 'ReadExecution' &&
+      new URL(request.url).searchParams.get('view') === 'insights';
+    const { db, principal } = insights || (operation === 'PreviewExerciseSwap' || operation === 'PreviewPendingExerciseAmendment') || operation === 'ReadExerciseHistory' ? await requestContext(request, purpose, false) : await requestContext(request, purpose);
     stage = 'transaction';
     if (operation === 'ReadExecution' || operation === 'ReadNext' || operation === 'ReadExerciseHistory') {
       const key = id.parse(target);
       const result = await db.$transaction(async tx => {
         await tx.$executeRaw`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
-        return operation === 'ReadExerciseHistory' ? readExerciseHistory(tx, principal, key, id.parse(new URL(request.url).searchParams.get('positionId')), new URL(request.url).searchParams.has('cursor') ? id.parse(new URL(request.url).searchParams.get('cursor')) : undefined) : operation === 'ReadExecution' ? readExecutionWithPrevious(tx, principal, key) : readNextWorkout(tx, principal, key);
+        if (operation === 'ReadExerciseHistory') {
+          const params = new URL(request.url).searchParams;
+          const positionId = id.parse(params.get('positionId'));
+          if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' && params.get('view') === 'coach') return readCoachingEvidence(tx, principal, key, positionId);
+          return readExerciseHistory(tx, principal, key, positionId, params.has('cursor') ? id.parse(params.get('cursor')) : undefined);
+        }
+        if (insights) {
+          const execution = await readExecution(tx, principal, key);
+          return execution?.lifecycle === 'Finished' ? execution : null;
+        }
+        return operation === 'ReadExecution' ? readExecutionWithPrevious(tx, principal, key) : readNextWorkout(tx, principal, key);
       });
       return json(result ?? { error: 'NOT_FOUND' }, result ? 200 : 404);
     }

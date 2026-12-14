@@ -1,33 +1,60 @@
 import { useState } from 'react';
+import { fitSession, priorityMuscles, type StationChoice } from '@/lib/engine/trainer2/session-fit';
 import type { WorkoutIntent } from './training-summary';
 import { exerciseTitle } from './exercise-title';
+import styles from './TrainingOverview.module.css';
 
 export function SessionBudget({ workout }: { workout: WorkoutIntent }) {
   const [minutes, setMinutes] = useState(45);
+  const [priority, setPriority] = useState('');
   const [requiredOnly, setRequiredOnly] = useState(false);
-  const rows = workout.positions.map(position => ({
-    position, sets: position.targets.filter(t => !requiredOnly || t.required),
-  })).filter(row => row.sets.length);
-  const sets = rows.flatMap(row => row.sets);
+  const [choices, setChoices] = useState(new Map<string, StationChoice>());
+  const muscles = [...new Set(workout.positions.flatMap(priorityMuscles))];
   if (!workout.positions.some(p => p.targets.length)) return null;
-  const seconds = sets.reduce((total, target, i) => total +
-    (target.reps.basis === 'perSide' ? 90 : 60) +
-    (i === sets.length - 1 ? 0 : Number(target.restSeconds ?? 90)), 300 + rows.length * 60);
-  const duration = sets.length ? Math.ceil(seconds / 60) : 0;
-  return <details className="rounded-2xl border border-green-900/15 bg-white p-4">
-    <summary className="cursor-pointer py-2 font-semibold">Time check · about {duration} min{requiredOnly && ' · required only'}</summary>
-    <label>Time available
-      <select className="ml-2 min-h-11" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
-        {[20, 30, 45, 60, 75, 90, 120].map(m => <option key={m} value={m}>{m} min</option>)}
+  const plan = fitSession(workout, { minutes, priority, requiredOnly, choices });
+  function toggle(id: string, value: StationChoice) {
+    const next = new Map(choices);
+    if (next.get(id) === value) next.delete(id);
+    else next.set(id, value);
+    setChoices(next);
+  }
+  return <details id="studio-time" className={styles.budget}>
+    <summary>Time check · about {plan.full} min{requiredOnly && ' · required only'}</summary>
+    <div className={styles.meter}>
+      <label>Time available
+        <input type="range" min={15} max={120} step={5} value={minutes}
+          aria-valuetext={minutes + ' minutes'} onChange={e => setMinutes(Number(e.target.value))} />
+        <strong>{minutes} min</strong>
+      </label>
+      <div className="flex flex-wrap gap-1">{[25, 35, 45, 60].map(m =>
+        <button key={m} type="button" aria-pressed={minutes === m} onClick={() => setMinutes(m)}>{m}m</button>)}</div>
+      <p aria-live="polite">{!plan.sets ? 'No exercises fit' :
+        plan.duration + ' min · ' + plan.sets + ' of ' + plan.total + ' sets · ' +
+        (plan.duration > minutes ? (plan.duration - minutes) + ' min over budget' : (minutes - plan.duration) + ' min to spare')}</p>
+    </div>
+    {muscles.length > 0 && <label>Prioritize
+      <select className="ml-2 min-h-11 max-w-full" value={priority} onChange={e => setPriority(e.target.value)}>
+        <option value="">Balanced</option>
+        {muscles.map(m => <option key={m}>{m}</option>)}
       </select>
-    </label>
+    </label>}
     {workout.positions.some(p => p.targets.some(t => !t.required)) &&
       <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={requiredOnly}
         onChange={e => setRequiredOnly(e.target.checked)} />Estimate required sets only</label>}
-    <p aria-live="polite">{!sets.length ? 'No required sets' : duration > minutes ?
-      'About ' + (duration - minutes) + ' min over budget' : 'About ' + (minutes - duration) + ' min to spare'}</p>
-    <ul className="my-3">{rows.map(({ position, sets }) =>
-      <li key={position.id}>{exerciseTitle(position.exercise)} · {sets.length} sets</li>)}</ul>
-    <small>Preview only. Allows 5 min to prepare, 1 min per station and 1 min per set (90 seconds for per-side sets). Uses planned rest or 90 seconds between sets. Your workout stays unchanged.</small>
+    <p className={styles.support}>Preview only. Starting the workout still opens your full prescription.</p>
+    <ul className="my-3">{plan.rows.map((row, index) => {
+      const name = exerciseTitle(workout.positions[index].exercise);
+      return <li key={row.id} data-included={row.included}>
+        <div className={styles.grow}><strong>{name}</strong><small>{row.sets} sets · {row.reason}</small></div>
+        <button type="button" aria-label={'Keep ' + name} aria-pressed={row.choice === 'keep'} disabled={!row.sets}
+          onClick={() => toggle(row.id, 'keep')}>Keep</button>
+        <button type="button" aria-label={'Unavailable ' + name} aria-pressed={row.choice === 'omit'} disabled={!row.sets}
+          onClick={() => toggle(row.id, 'omit')}>Out</button>
+      </li>;
+    })}</ul>
+    <details><summary>How time is estimated</summary>
+      <p className={styles.support}>5 min to prepare, 1 min per station and 1 min per set (90 seconds per side-based set).
+        Includes planned rest or 90 seconds between sets. Pinned lifts come first, then main lifts, your priority, secondary lifts and new muscle groups.</p>
+    </details>
   </details>;
 }

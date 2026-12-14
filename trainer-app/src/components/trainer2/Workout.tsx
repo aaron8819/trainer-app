@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioIron } from './StudioIron';
 import { studioEnabled } from './studio';
 import { SessionReview } from './SessionReview';
 import { PendingExerciseAmendment } from './PendingExerciseAmendment';
@@ -222,7 +223,10 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
       const previewMessage = message || (selectedRow?.status === 'Skipped' ? 'Explicitly skipped. The saved prescription is retained below.' : next.execution && !selectedOpen ? 'Finish or discard the open workout before starting another.' : next.lifecycle === 'Completed' ? 'Program complete. Saved workouts remain available for review.' : '');
       const eligible = !!selectedWorkout && (next.eligibleOccurrenceIds ?? [next.occurrence?.id]).includes(selectedWorkout.id);
       const previewWorkout = selectedOpen ? next.execution!.initial.occurrence : selectedWorkout;
+      const Hero = studioEnabled && document ? 'div' : Fragment;
       const preview = <div className={styles.workoutPreview} data-workout-preview>
+        <Hero>
+        {studioEnabled && document && <StudioIron />}
         <div className={styles.previewHeading}><p className={styles.eyebrow}>{selectedRow?.status === 'Finished' || selectedRow?.status === 'Skipped' ? 'Workout review' : 'Workout preview'}</p>
           <span className={styles.tag}>{selectedOpen ? 'In progress' : selectedRow?.status === 'Finished' ? 'Finished' : selectedRow?.status ?? 'No workout selected'}</span></div>
         <h2>{previewWorkout?.name ?? (next.lifecycle === 'Completed' ? 'Plan complete' : 'Week complete')}</h2>
@@ -238,6 +242,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
         </div>
         {document && previewMessage && <p role="status" className={styles.previewFeedback}>{previewMessage}</p>}
         {!document && message === '' && !previewWorkout && <p className={styles.support}>Program complete. Saved workouts remain available for review.</p>}
+        </Hero>
         {previewWorkout && <PlannedWorkout workout={previewWorkout} design={!!document} hideLoad />}
       </div>;
       const advancement = <AdvanceWeek key={`advance:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch}

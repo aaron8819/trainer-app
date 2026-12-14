@@ -1,6 +1,6 @@
 'use client';
 import { PlateGuide } from './PlateGuide';
-import { defaultRack } from './plate-math';
+import { defaultRack, type Rack } from './plate-math';
 import { studioEnabled } from './studio';
 import { skipSetCommand, skipSetResponse, type SkipSetCommand, type SetSkip } from '@/lib/trainer2-contracts/skip-set';
 import { assignmentBinding, type AssignmentBinding } from '@/lib/trainer2-contracts/exercise-swap';
@@ -54,12 +54,13 @@ export function resultLabel(r: PerformedResult | null) {
   if (!r) return 'Cleared as erroneous · no current performed result';
   return `${loadLabel(r.measurement)} × ${r.reps ? `${r.reps.value}${r.reps.basis === 'perSide' ? ' per side' : r.reps.basis === 'alternating' ? ' alternating' : ''}` : 'reps unspecified'} · ${r.rir === null ? 'RIR unspecified' : `${r.rir} RIR`}`;
 }
-export function SetResultRow({ optionsMount, sessionAdded = false, assignment, accountId, ownershipEpoch, executionId, targetId, number, saved, refresh, readOnly = false, locked = false, onInputState, historical = false, history = [], finishVersion, retainedOnly = false, prescription, exercise, active = true, activePanel = false, onSubmission, preceding, onRecorded, firstSetLoad, rememberedOptions, skipped, refreshExecution, onReturn }: {
+export function SetResultRow({ rack = defaultRack, onRack, optionsMount, sessionAdded = false, assignment, accountId, ownershipEpoch, executionId, targetId, number, saved, refresh, readOnly = false, locked = false, onInputState, historical = false, history = [], finishVersion, retainedOnly = false, prescription, exercise, active = true, activePanel = false, onSubmission, preceding, onRecorded, firstSetLoad, rememberedOptions, skipped, refreshExecution, onReturn }: {
   optionsMount?: HTMLElement | null;
   sessionAdded?: boolean;
   assignment?: AssignmentBinding;
   skipped?: SetSkip; refreshExecution?: () => Promise<ExecutionRead>; onReturn?: () => void;
   active?: boolean; activePanel?: boolean;
+  rack?: Rack; onRack?: (rack: Rack) => void;
   preceding?: SavedSetResult[];
   firstSetLoad?: SavedSetResult;
   rememberedOptions?: SavedSetResult;
@@ -340,8 +341,8 @@ export function SetResultRow({ optionsMount, sessionAdded = false, assignment, a
 {studioEnabled && f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <>
             <button type="button" className="min-h-11 underline" aria-expanded={platesOpen}
               onClick={() => setPlatesOpen(!platesOpen)}>Plate guide</button>
-            {platesOpen && <PlateGuide weight={f.load} rack={defaultRack}
-              onApply={total => { change('load', String(total)); setPlatesOpen(false); }} />}
+            {platesOpen && <PlateGuide weight={f.load} rack={rack}
+              onApply={(total, equipment) => { onRack?.(equipment); change('load', String(total)); setPlatesOpen(false); }} />}
           </>}
           {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Suggested starting load: <strong>{suggestedLoad} lb</strong> <span>· Last time</span></p>}
 <div className={styles.increments}>{[-10, -5, 5, 10].map(delta => <button type="button" key={delta} className={stepControl} aria-label={(delta < 0 ? 'Decrease' : 'Increase') + ' load by ' + Math.abs(delta) + ' lb'} onClick={() => adjust('load', delta)}>{delta < 0 ? '−' : '+'}{Math.abs(delta)}</button>)}</div><button className="min-h-11 px-1 text-sm underline" type="button" onClick={() => change('load', '')}>Clear weight</button>

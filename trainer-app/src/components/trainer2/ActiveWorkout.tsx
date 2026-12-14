@@ -1,4 +1,6 @@
 'use client';
+import { defaultRack } from './plate-math';
+import { WorkoutCoach } from './WorkoutCoach';
 import { historyTrend } from '@/lib/engine/trainer2/history-trend';
 import { studioEnabled } from './studio';
 import { exerciseTitle } from './exercise-title';
@@ -39,6 +41,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   refreshExecution: () => Promise<ExecutionRead>;
   refresh: () => Promise<SavedSetResult[]>;
 }) {
+  const [rack, setRack] = useState(defaultRack);
   const [swapActive, setSwapActive] = useState(false), [additionActive, setAdditionActive] = useState(false);
   const swapLocks = useRef<Record<string, boolean>>({});
   const lockCallbacks = useRef<Record<string, (value: boolean) => void>>({});
@@ -174,6 +177,11 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
         className="mt-3 min-h-11 rounded-xl bg-black px-5 py-3 font-semibold text-white disabled:opacity-40">Finish workout</button>}
       {active && <>
         <p className={styles.target}>{execution.additions?.some(a => a.content.target.id === active.id) ? 'Session target' : 'Starting target'} · {targetLabel({ ...active.target, measurement: null })}{active.target.measurement && <> · {!('value' in active.target.measurement) ? 'Bodyweight' : `${'value' in active.target.measurement ? pounds(active.target.measurement.value, active.target.measurement.unit) : ''} lb prescribed`}</>}{!active.target.measurement && active.number === 1 && execution.firstSetLoads?.some(h => h.positionId === active.position.id) && ' · Last time'}</p>
+        {studioEnabled && 'sourceKey' in active.position && active.position.sourceKey && active.position.exercise.kind === 'catalogSnapshot' &&
+          active.target.required && active.target.classification === 'working' &&
+          !execution.additions?.some(a => a.content.target.id === active.id) &&
+          <WorkoutCoach rack={rack} key={[execution.executionId, active.positionId, currentAssignment(execution, active.positionId).version].join(':')}
+            execution={execution} positionId={active.positionId} />}
         <dialog ref={historyDialog} onCancel={() => setHistoryOpen(false)} aria-label="Exercise history" className={styles.historyDialog}>
           <div className={styles.sheetHead}><h2>History</h2><button type="button" onClick={() => setHistoryOpen(false)}>Close history</button></div>
           <div className={styles.sheetBody}>
@@ -201,7 +209,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
 
           </div></dialog>
       </>}
-      {sets.map(s => <SetResultRow optionsMount={optionsMount} sessionAdded={execution.additions?.some(a => a.content.target.id === s.id) || execution.exerciseAdditions?.some(a => a.content.position.targets.some(t => t.id === s.id))} key={`${s.id}:${currentAssignment(execution, s.positionId).version}:${inputEpoch}`} assignment={currentAssignment(execution, s.positionId)} active={selected === s.id} activePanel accountId={execution.initial.accountId} ownershipEpoch={ownershipEpoch} executionId={execution.executionId}
+      {sets.map(s => <SetResultRow rack={rack} onRack={setRack} optionsMount={optionsMount} sessionAdded={execution.additions?.some(a => a.content.target.id === s.id) || execution.exerciseAdditions?.some(a => a.content.position.targets.some(t => t.id === s.id))} key={`${s.id}:${currentAssignment(execution, s.positionId).version}:${inputEpoch}`} assignment={currentAssignment(execution, s.positionId)} active={selected === s.id} activePanel accountId={execution.initial.accountId} ownershipEpoch={ownershipEpoch} executionId={execution.executionId}
         targetId={s.id} number={s.number} saved={execution.results.find(r => r.targetId === s.id)} prescription={s.target} exercise={s.position.exercise}
         rememberedOptions={execution.results.filter(r => r.result && r.targetId !== s.id && sets.some(p => p.positionId === s.positionId && p.id === r.targetId) && (!r.assignment || canonicalJson(r.assignment) === canonicalJson(currentAssignment(execution, s.positionId))))
           .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt) || b.targetId.localeCompare(a.targetId))[0]

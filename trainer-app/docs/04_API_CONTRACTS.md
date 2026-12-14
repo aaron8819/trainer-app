@@ -2,6 +2,14 @@ Trainer2 real-owner access: [supported transition, empty Training home, epoch/se
 
 # 04 API Contracts
 
+## Trainer Studio comparison reads
+
+With the Studio build switch enabled, authenticated GET requests can select two additional read-only views. Both use the existing private, no-store execution handler without session renewal. With the switch disabled, the regular GET contracts apply.
+
+- `/api/trainer2/executions/{executionId}/history?positionId={positionId}&view=coach` returns the open execution identity, current position assignment, verified deload status and up to three prior exposures from the same revision. Unrecorded working sets retain null results. Missing source identity or unverified schedule yields no comparison. Unknown or unowned positions and closed executions return 404.
+- `/api/trainer2/executions/{executionId}?view=insights` returns the finished execution without the additional previous-performance scan. An open, discarded, missing or unowned execution returns 404.
+
+
 Trainer2 saved-draft review includes optional read-only `currentPlan` admission context (owned Active/Paused plan ID/lifecycle, or null); authoritative activation rules and reviewed binding are unchanged. See [Builder integration](architecture/trainer2/BUILDER_DESIGN.md) and `src/lib/engine/trainer2/review-response.ts`.
 
 Trainer2 explicit current-week advancement: [command, cursor, final-week completion, migration/grants and coordinated reader recovery](architecture/trainer2/CURRENT_WEEK_SELECTION.md).

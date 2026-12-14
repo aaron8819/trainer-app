@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createHypertrophyPlan } from '@/lib/engine/trainer2/plan-builder';
+import { WorkoutCoach } from './WorkoutCoach';
 import { SessionReview } from './SessionReview';
 import type { ExecutionRead, NextWorkoutRead } from '@/lib/trainer2-contracts/execution';
 import { TrainingOverview } from './TrainingOverview';
@@ -9,7 +10,7 @@ import { PlateGuide } from './PlateGuide';
 import { defaultRack } from './plate-math';
 
 vi.mock('./studio', () => ({ studioEnabled: true }));
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('previews every workout in the week without changing the saved prescription', () => {
   const document = createHypertrophyPlan();
@@ -58,4 +59,21 @@ it('reviews corrected reps by execution target and leaves unrecorded sets separa
   } as unknown as ExecutionRead;
   render(<SessionReview execution={execution} />);
   expect(screen.getByLabelText('Session review')).toHaveTextContent('1 of 2 in range · 1 without comparable reps');
+});
+
+it('reads coach evidence on demand and rejects mismatched assignments without issuing a write', async () => {
+  const executionId = crypto.randomUUID(), positionId = crypto.randomUUID();
+  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    executionId, assignment: { positionId: crypto.randomUUID(), version: 0, actionId: null, contentHash: 'a'.repeat(64) },
+    deload: false, exposures: [],
+  })));
+  vi.stubGlobal('fetch', fetcher);
+  render(<WorkoutCoach execution={{ executionId } as ExecutionRead} positionId={positionId} rack={defaultRack} />);
+  expect(fetcher).not.toHaveBeenCalled();
+  const details = screen.getByText('Coach · working sets').closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  expect(await screen.findByText(/Comparison unavailable/)).toBeVisible();
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith('/api/trainer2/executions/' + executionId +
+    '/history?view=coach&positionId=' + positionId, { signal: expect.anything(), cache: 'no-store' });
 });

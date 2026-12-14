@@ -4,12 +4,16 @@ The build-time setting `NEXT_PUBLIC_TRAINER_STUDIO=1` enables the integrated exp
 
 ## What changes
 
-| Area | Integrated behavior | Remaining difference from the prototype |
-| --- | --- | --- |
-| Today | The selected workout drives the heading, planned volume, effort and time estimate. | Time estimates can exclude optional sets. They never skip or remove exercises. |
-| Train | The existing logger keeps its recovery, skip, swap and correction actions. A barbell-total plate guide applies only a confirmed weight to the editable field. | Rack choices reset on close. No local beta save or automatic synchronization runs. |
-| Progress | Program weeks show finished and skipped workouts separately. Finished workout review compares corrected working-set reps with the saved ranges. Exercise history compares consecutive first sets at matching external loads and rep basis with known effort and non-deload status. | History lacks prior target ranges, set classifications and equipment increments. First-set comparisons are descriptive. They cannot establish eligibility for a load increase. |
-| Program | Saved weeks remain browsable. The existing builder, amendments and explicit week advancement own plan changes. | The prototype's next-block recommendations and automatic progression are outside this release. |
+[The parity audit](STUDIO_PARITY.md) records the baseline at 01b2634c. This revision adds the following features.
+
+- Today brings the selected workout and its existing Start and Resume actions to the front. Time check ranks whole exercises by pinned choices, priority and available time. Exclusions affect the estimate only.
+- Coach opens on a required catalog working set. It uses the authenticated program revision and up to three consecutive earlier occurrences of the same workout and exercise. Skips, missing evidence, incompatible loads, changed ranges or rest, and deloads prevent automatic increases. It can suggest one more total rep, redistribute remaining reps after logging or suggest a confirmed increment after two successful exposures. A recommendation never fills a result or edits a plan. Rack choices apply within the open logger.
+- Block progress loads finished sessions on demand for direct muscle volume, searchable history, matched rep comparisons and next-block advice. The first primary muscle receives the direct set count. Corrections are read on refresh.
+- Plan next block opens the existing builder. Customize next block copies the previous program's defaults into an independent unsaved plan with new IDs and blank weights. Overrides, amendments and session-local edits stay behind. A retained draft has priority. The normal Save, Review and Activate steps still apply.
+
+## Remaining differences
+
+The prototype's pre-start load picker, automatic application of shortened workouts, persistent per-exercise notes and equipment preferences, pause accounting, ratings, general future replacements and theme settings remain outside this version. Program review compares adjacent matching working weeks within one plan. It does not combine histories from different plans. Next-block advice does not automatically select substitutions or change set counts.
 
 Trainer 2 remains the only writer. No data import, acceptance, schema change, account transition or credential change is part of this build. A personal beta workout can exist only in the separate beta store. Check for such records before retiring that workspace. Do not replay them through the logger automatically.
 

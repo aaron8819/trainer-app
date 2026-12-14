@@ -43,10 +43,11 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
   const items = [{ label: 'Training', href: training }, { label: 'Program', href: program },
     { label: 'Builder', href: `/trainer2/dev/drafts?view=builder${builderId ? `&planId=${encodeURIComponent(builderId)}` : ''}` }, { label: 'Settings', href: '/trainer2/auth' }];
   return <nav aria-label="Trainer2 navigation" className={styles.navigation} style={{ bottom: bottomOffset }}>
-      <span className={styles.brand}>{studioEnabled ? 'Trainer 03' : 'Trainer'}</span>
+      <span className={styles.brand}>{studioEnabled && <span aria-hidden="true"><NavigationIcon label="Training" /></span>}
+        Trainer{studioEnabled && <sup>03</sup>}</span>
       {items.map(item => <Link key={item.label} href={item.href} prefetch={false} aria-current={active === item.label ? 'page' : undefined}
         onClick={event => { if (new URL(item.href, location.origin).href === location.href) event.preventDefault(); }}>
-        <NavigationIcon label={item.label} /><span>{studioEnabled && item.label === 'Training' ? 'Today' : item.label}</span>
+        <NavigationIcon label={studioEnabled && item.label === 'Training' ? 'Today' : item.label} /><span>{studioEnabled && item.label === 'Training' ? 'Today' : item.label}</span>
       </Link>)}
     </nav>;
 }
@@ -54,6 +55,7 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
 function NavigationIcon({ label }: { label: string }) {
   return <svg className={styles.navIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24"
     fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {label === 'Today' && <path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z" />}
     {label === 'Training' && <g fill="currentColor" stroke="none">
       <rect x="2" y="7" width="3" height="10" rx="1.5" /><rect x="5" y="4" width="3" height="16" rx="1.5" />
       <rect x="8" y="10.5" width="8" height="3" /><rect x="16" y="4" width="3" height="16" rx="1.5" />

@@ -124,7 +124,7 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
             <p className={styles.support}>{next.occurrences.filter(o => o.status === 'Finished').length} of {next.occurrences.length} complete</p>
           </div> : <div className={styles.row}><div><p className={styles.eyebrow}>{group?.deload ? 'Deload' : today ? 'This week' : group?.stage.name ?? 'Training week'}</p>
             <h2>{program ? 'One clear plan.' : `Week ${currentIndex + 1} of ${groups.length}`}</h2></div>
-            {program && <span className={styles.tag}>Saved · {next.lifecycle} · read-only{group?.deload && ' · Lower effort for recovery'}</span>}
+            {program && <span className={styles.tag}>Saved · {next.lifecycle} · read-only</span>}
           </div>}
           {program ? <>
             <nav aria-label="Program weeks" className={styles.weeks}>{groups.map((g, i) => <button key={`${g.stage.id}:${i}`} type="button"

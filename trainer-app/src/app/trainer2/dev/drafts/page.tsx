@@ -12,5 +12,5 @@ export default async function DraftPage({ searchParams }: { searchParams: Promis
   const state = await db.trainer2AccountTrainingState.findUnique({ where: { accountId: principal.accountId } });
   const { planId, view, fromPlan } = await searchParams;
   if (!planId && view !== "builder") redirect("/trainer2");
-  return <DraftWorkbench fromPlan={!planId && typeof fromPlan === 'string' ? fromPlan : undefined} hostedTrial={hostedTestEnabled()} production={hostedEnabled() && !hostedTestEnabled()} view={view === "program" ? "program" : undefined} key={planId ?? "scratch"} initialPlanId={typeof planId === "string" ? planId : ""} accountId={principal.accountId} ownershipEpoch={state?.ownershipEpoch ?? 0} />;
+  return <DraftWorkbench fromPlan={!planId && typeof fromPlan === 'string' ? fromPlan : undefined} hostedTrial={hostedTestEnabled()} production={hostedEnabled() && !hostedTestEnabled()} view={view === "program" || view === "progress" || view === "train" ? view : undefined} key={planId ?? "scratch"} initialPlanId={typeof planId === "string" ? planId : ""} accountId={principal.accountId} ownershipEpoch={state?.ownershipEpoch ?? 0} />;
 }

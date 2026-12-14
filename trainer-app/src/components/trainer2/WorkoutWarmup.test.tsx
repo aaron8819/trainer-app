@@ -36,7 +36,7 @@ it('shows plain text before exercises with no inputs or logging controls', () =>
   const warmup = screen.getByRole('region', { name: 'Warm-up' });
   expect(warmup).toHaveTextContent('Supported Cossack squats');
   expect(warmup).toHaveTextContent('No logging needed');
-  expect(warmup.compareDocumentPosition(screen.getByRole('heading', { name: 'Exercises' }))
+  expect(warmup.compareDocumentPosition(screen.getByRole('heading', { name: process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? 'Session plan' : 'Exercises' }))
     & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(warmup.querySelector('input,button,script')).toBeNull();
   expect(view.container.querySelectorAll('ol > li')).toHaveLength(workout.positions.length);

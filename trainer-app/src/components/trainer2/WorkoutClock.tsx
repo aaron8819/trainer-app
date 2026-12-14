@@ -1,3 +1,4 @@
+import { StudioIcon } from './StudioIcon';
 import { useEffect, useState } from 'react';
 import { type RestState } from './rest-state';
 
@@ -32,7 +33,9 @@ export function WorkoutClock({ clock, started, onToggle }: {
   }, []);
   const elapsed = Math.max(0, Math.floor(((clock.pausedAt ?? now) - clock.excluded - Date.parse(started)) / 1000) || 0);
   return <div className="flex items-center justify-between text-sm tabular-nums">
-    <span>{clock.pausedAt ? 'Paused' : 'Elapsed'} · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
-    <button className="underline" type="button" onClick={onToggle}>{clock.pausedAt ? 'Resume timers' : 'Pause timers'}</button>
+    <button type="button" aria-label={clock.pausedAt ? 'Resume timers' : 'Pause timers'} onClick={onToggle} className="flex items-center gap-1">
+      <StudioIcon name={clock.pausedAt ? 'Train' : 'pause'} />
+      <span><span className="sr-only">{clock.pausedAt ? 'Paused' : 'Elapsed'} · </span>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
+    </button>
   </div>;
 }

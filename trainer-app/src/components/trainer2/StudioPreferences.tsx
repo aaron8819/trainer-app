@@ -1,8 +1,10 @@
+import { StudioIcon } from './StudioIcon';
 import { useState } from 'react';
 import { reflectionSchema, readReflection, setupSchema, readSetup, openingKey, readOpening, validOpening, studioKey } from './studio-preferences';
 import type { WorkoutIntent } from './training-summary';
 import type { NextWorkoutRead } from '@/lib/trainer2-contracts/execution';
 import { exerciseTitle } from './exercise-title';
+import { targetGroups } from './training-summary';
 import { loadLabel } from './pound-display';
 
 export function ExercisePreferences({ storageKey, onSave }: { storageKey: string; onSave: () => void }) {
@@ -66,9 +68,17 @@ function Opening({ position, storageKey }: { position: WorkoutIntent['positions'
 }
 
 export function OpeningLoads({ next, epoch, workout }: { next: NextWorkoutRead; epoch: number; workout: WorkoutIntent }) {
-  if (!workout.positions.some(p => p.exercise.kind === 'catalogSnapshot' && p.exercise.loadKind !== 'bodyweight' && p.targets.length)) return null;
-  return <details className="my-3 rounded-xl border p-4">
-    <summary className="cursor-pointer font-semibold">Choose starting weights</summary>
+  const focus = workout.positions.find(p => p.exercise.kind === 'catalogSnapshot' && p.exercise.loadKind !== 'bodyweight' && p.targets.length);
+  if (!focus) return null;
+  const target = targetGroups(focus.targets)[0];
+  return <details data-opening className="rounded-3xl p-5">
+    <summary className="flex cursor-pointer items-start gap-3"><StudioIcon name="spark" />
+      <span><span className="block text-xs font-bold uppercase tracking-wider">{focus.exercise.name}</span>
+        <strong className="my-1 block text-xl tracking-tight">Opening target</strong>
+        <span className="block text-sm">{target.count} × {target.label}</span>
+        <span className="mt-3 flex min-h-11 items-center justify-between border-t border-current/15 pt-2 text-sm font-semibold">
+          Choose starting weights<StudioIcon name="right" />
+        </span></span></summary>
     <p className="my-2 text-sm">Choose a first-set weight here, then confirm it in the logger. Choices stay in this tab and never edit the program.</p>
     {workout.positions.map(p => {
       const key = openingKey(next.accountId, epoch, next.revisionId, next.amendment, p);

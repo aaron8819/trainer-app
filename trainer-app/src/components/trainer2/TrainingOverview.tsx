@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioIcon } from './StudioIcon';
 import { BlockInsights } from './BlockInsights';
 import { SessionBudget } from './SessionBudget';
 import { studioEnabled } from './studio';
@@ -70,8 +71,8 @@ export function PlannedWorkout({ workout, design = false, hideLoad = false, prog
     </li>)}</ul></section>;
 }
 
-export function TrainingOverview({ epoch, document, next, program = false, selectedId, onSelect, locked = false, preview, advancement }: {
-  epoch?: number; document: DraftDocument; next: NextWorkoutRead; program?: boolean; selectedId?: string; onSelect?: (id: string) => void; locked?: boolean;
+export function TrainingOverview({ studioView, epoch, document, next, program = false, selectedId, onSelect, locked = false, preview, advancement }: {
+  studioView?: 'train' | 'progress'; epoch?: number; document: DraftDocument; next: NextWorkoutRead; program?: boolean; selectedId?: string; onSelect?: (id: string) => void; locked?: boolean;
   preview?: ReactNode; advancement?: ReactNode;
 }) {
   const groups = orderedWorkoutGroups(document);
@@ -90,37 +91,46 @@ export function TrainingOverview({ epoch, document, next, program = false, selec
   const focus = current?.id === selectedId ? current :
     group?.workouts.find(w => w.occurrence.id === selectedId)?.occurrence ?? current;
   const today = studioEnabled && !program;
+  const progressPage = today && studioView === 'progress';
+  if (progressPage) return <div className={styles.screen} data-studio>
+    <header className={styles.pilotTitle}><p className={styles.eyebrow}>Training history</p><h1>Progress</h1></header>
+    <BlockInsights report epoch={epoch} groups={groups} next={next} weekIndex={weekIndex}
+      key={[next.accountId, next.planId, next.revisionId, next.acceptedSequence].join(':')} />
+    <Link className={styles.textLink} href="/trainer2?view=program">Review previous programs</Link>
+  </div>;
   const previewPanel = <section className={today ? styles.session : styles.card + ' ' + styles.preview}
     aria-label="Workout preview" id={today ? 'studio-session' : undefined} tabIndex={today ? -1 : undefined}>
     {preview}
   </section>;
   return <div className={styles.screen} data-studio={studioEnabled || undefined}>
-    <header className={`${styles.title} ${program ? styles.programTitle : styles.trainingTitle}`}><p className={styles.eyebrow}>{program ? 'Program' : studioEnabled ? 'Trainer 03 / Today' : 'Your training'}</p>
-      <h1>{program ? document.name : next.lifecycle === 'Completed' ? 'Program complete' : studioEnabled ? <>Today<span className="sr-only"> · {focus?.name ?? 'Week review'}</span></> : 'Training'}</h1>
-      <p className={styles.subtitle}>{program ? 'Your saved prescriptions, week by week.' : document.name}</p>
-      <Link className={styles.textLink} href={program ? trainingUrl(next.planId) : `${trainingUrl(next.planId)}&view=program`}>{program ? 'Back to training' : 'View Program'}</Link>
-      <Link className={`${styles.textLink} ${styles.historyLink}`} href="/trainer2?view=program">Program history</Link>
-      {today && <div className={styles.shortcuts}>
-        <a href="#studio-week">This week</a>
-        {focus && status(focus) === 'Pending' && focus.positions.some(p => p.targets.length) &&
-          <a href="#studio-time" onClick={event => {
-            const budget = event.currentTarget.ownerDocument.getElementById('studio-time');
-            if (budget) budget.setAttribute('open', '');
-          }}>Short on time?</a>}
-      </div>}
-    </header>
+    {today ? <header className={styles.intro}>
+      <h1>{studioView === 'train' ? 'Workout preview' : next.lifecycle === 'Completed' ? 'Program complete' : 'Today'}
+        {next.lifecycle !== 'Completed' && <span className="sr-only"> · {focus?.name ?? 'Week review'}</span>}</h1>
+      <Link aria-label="View Program" href={trainingUrl(next.planId) + '&view=program'}>Week {currentIndex + 1} of {groups.length} <StudioIcon name="right" /></Link>
+    </header> : <header className={`${styles.title} ${program ? styles.programTitle : styles.trainingTitle}`}><p className={styles.eyebrow}>{program ? studioEnabled ? 'Training block' : 'Program' : 'Your training'}</p>
+      <h1>{program ? document.name : next.lifecycle === 'Completed' ? 'Program complete' : 'Training'}</h1>
+      {!studioEnabled && <p className={styles.subtitle}>{program ? 'Your saved prescriptions, week by week.' : document.name}</p>}
+      <Link className={studioEnabled ? styles.returnLink : styles.textLink} href={program ? trainingUrl(next.planId) : `${trainingUrl(next.planId)}&view=program`}>{program ? 'Back to training' : 'View Program'}</Link>
+      {!studioEnabled && <Link className={`${styles.textLink} ${styles.historyLink}`} href="/trainer2?view=program">Program history</Link>}
+    </header>}
     <div className={program ? styles.program : styles.layout}>
       {today && previewPanel}
       <section className={styles.stack}>
         <section className={`${styles.card} ${styles.hero} ${program ? styles.programHero : ''}`} aria-label="Week progress">
-          <div className={styles.row}><div><p className={styles.eyebrow}>{group?.deload ? 'Deload' : group?.stage.name ?? 'Training week'}</p>
-            <h2>{program ? studioEnabled ? 'Week ' + (weekIndex + 1) + ' of ' + groups.length : 'One clear plan.' : `Week ${currentIndex + 1} of ${groups.length}`}</h2></div>
+          {program && studioEnabled ? <div>
+            <h2>{groups.length} {groups.length === 1 ? 'week' : 'weeks'} of training</h2>
+            <p className={styles.support}>{next.occurrences.filter(o => o.status === 'Finished').length} of {next.occurrences.length} complete</p>
+          </div> : <div className={styles.row}><div><p className={styles.eyebrow}>{group?.deload ? 'Deload' : group?.stage.name ?? 'Training week'}</p>
+            <h2>{program ? 'One clear plan.' : `Week ${currentIndex + 1} of ${groups.length}`}</h2></div>
             {program && <span className={styles.tag}>Saved · {next.lifecycle} · read-only</span>}
-          </div>
+          </div>}
           {program ? <>
             <nav aria-label="Program weeks" className={styles.weeks}>{groups.map((g, i) => <button key={`${g.stage.id}:${i}`} type="button"
               aria-label={`Week ${i + 1}${g.deload ? ' Deload' : ''}`} aria-current={i === weekIndex ? 'page' : undefined} aria-pressed={i === weekIndex} className={i === weekIndex ? styles.selected : ''}
-              onClick={() => setBrowsedWeek(i)}>W{i + 1}<small>{g.deload ? 'Deload' : effortSummary({ ...g.workouts[0].occurrence, positions: g.workouts.flatMap(w => w.occurrence.positions) }).replace('Target ', '')}</small></button>)}</nav>
+              onClick={() => setBrowsedWeek(i)}>{studioEnabled ? <><strong>Week {i + 1}{g.deload && ' · Deload'}</strong>
+                <span>{effortSummary({ ...g.workouts[0].occurrence, positions: g.workouts.flatMap(w => w.occurrence.positions) }).replace('Target ', '')}</span>
+                <StudioIcon name="right" /></> : <>W{i + 1}<small>{g.deload ? 'Deload' : effortSummary({ ...g.workouts[0].occurrence, positions: g.workouts.flatMap(w => w.occurrence.positions) }).replace('Target ', '')}</small></>}</button>)}</nav>
+            {studioEnabled && <p className={styles.support}>Saved · {next.lifecycle} · read-only</p>}
             <p className={styles.support}>Browsing Week {weekIndex + 1} · {weekIndex === currentIndex ? 'Current training week' : weekIndex < currentIndex ? 'Past week' : 'Planned week'}. Browsing does not advance training.</p>
           </> : <>
             <div role="progressbar" aria-label="Resolved workout progress" aria-valuemin={0} aria-valuemax={count} aria-valuenow={finished + skipped} className={styles.progress}><span style={{ width: `${count ? (finished + skipped) / count * 100 : 0}%` }} /></div>
@@ -131,9 +141,9 @@ export function TrainingOverview({ epoch, document, next, program = false, selec
             {advancement}
           </>}
         </section>
-        {studioEnabled && !program && focus && status(focus) === 'Pending' &&
+        {today && focus && status(focus) === 'Pending' &&
           <SessionBudget key={focus.id} workout={focus} />}
-        {studioEnabled && <details className={styles.card}>
+        {studioEnabled && !program && <details key={studioView} className={styles.card}>
           <summary className="cursor-pointer py-2 font-semibold">Block progress</summary>
           <p className={styles.support}>Finished workouts by week. Skips are counted separately.</p>
           {groups.map((week, i) => {
@@ -152,7 +162,7 @@ export function TrainingOverview({ epoch, document, next, program = false, selec
             groups={groups} next={next} weekIndex={weekIndex} />
           <Link className={styles.textLink} href="/trainer2?view=program">Review previous programs</Link>
         </details>}
-        {!program && <><div id={today ? 'studio-week' : undefined} className={styles.sectionHead}><h2>This week</h2><span>Choose a workout</span></div>
+        {!program && <><div id={today ? 'studio-week' : undefined} className={styles.sectionHead}><h2>This week</h2><span>{today ? finished + ' / ' + count + ' complete' : 'Choose a workout'}</span></div>
           <div className={styles.choices}>{group?.workouts.map(({ occurrence: o }, i) => <article key={o.id} data-occurrence-id={o.id}>
             <button type="button" className={`${styles.choice} ${selectedId === o.id ? styles.active : ''}`} aria-pressed={selectedId === o.id}
               aria-label={`Select ${o.name}, workout ${i + 1}, ${status(o)}`} disabled={locked} onClick={event => {
@@ -185,6 +195,7 @@ export function TrainingOverview({ epoch, document, next, program = false, selec
               row?.executionId ? <a className={styles.secondary} href={`/trainer2/dev/executions/${row.executionId}`}>View results</a> : <a className={styles.secondary} href={trainingUrl(next.planId)}>Back to current-week selection</a>}
           </details>;
         })}</div>
+        {studioEnabled && document.builder && <Link className={styles.textLink} href={'/trainer2/dev/drafts?view=builder&fromPlan=' + encodeURIComponent(next.planId)}>Plan next block</Link>}
         <p className={styles.note}>Saved prescriptions are preserved. Build a separate draft to explore changes.</p>
         {advancement}
       </section> : !today && previewPanel}

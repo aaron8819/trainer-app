@@ -309,8 +309,9 @@ export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount
     if ((value === '' && delta < 0) || (value !== '' && !/^\d+(\.\d+)?$/.test(value))) return;
     change(field, String(Math.min(field === 'reps' ? 1000 : field === 'rir' ? 10 : 999999999, Math.max(0, Math.round((Number(value || 0) + delta) * 1e6) / 1e6))));
   }
-  const input = (field: 'reps' | 'load' | 'rir', label: string) => <label className="grid gap-1 text-sm">{field === 'load' ? 'Weight (lb)' : field === 'reps' ? `Reps${f?.basis === 'perSide' ? perSideLabel : f?.basis === 'alternating' ? ' alternating' : ''}` : 'Actual RIR (optional)'}<input autoFocus={historical && field === 'reps'} onFocus={e => e.currentTarget.select()}
-    className={control} aria-label={`Set ${number} ${label}`} inputMode={field === 'reps' ? 'numeric' : 'decimal'}
+  const loadCaption = f && (<p className={fieldLabel}>{f.kind === 'externalLoad' ? f.convention === 'machineAddedPlatesTotal' ? 'Total plates added (lb) · excludes starting resistance' : f.convention === 'machinePlatesPerArm' ? 'Plates added per arm (lb)' : f.convention === 'smithPlatesTotal' ? 'Total plates added (lb) · excludes Smith bar' : f.convention === 'barbellTotal' ? 'Barbell total (lb)' : f.convention === 'perImplement' ? exercise?.kind === 'catalogSnapshot' && exercise.equipment.some(e => /dumbbell/i.test(e)) ? 'Per dumbbell (lb)' : 'Per implement (lb)' : 'Machine weight (lb)' : f.kind === 'addedLoad' ? 'Added load (lb)' : 'Assistance (lb) · more lbs = easier'}{f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <span className={styles.fieldHint}>Include the bar</span>}</p>);
+  const input = (field: 'reps' | 'load' | 'rir', label: string) => <label className="grid gap-1 text-sm">{field === 'load' ? 'Weight (lb)' : field === 'reps' ? `Reps${f?.basis === 'perSide' ? perSideLabel : f?.basis === 'alternating' ? ' alternating' : ''}` : activePanel && studioEnabled ? 'RIR' : 'Actual RIR (optional)'}<input autoFocus={historical && field === 'reps'} onFocus={e => e.currentTarget.select()}
+    className={control} aria-required={activePanel && field === 'reps' && !saved || undefined} aria-describedby={activePanel && field === 'load' && suggestedLoad !== null ? hintId : undefined} aria-label={`Set ${number} ${label}`} inputMode={field === 'reps' ? 'numeric' : 'decimal'}
     value={f![field]} onChange={e => change(field, e.target.value)} /></label>;
   // Retain recovery state by identity without rendering inactive forms.
   if (!active || (retainedOnly && !draft)) return null;
@@ -335,23 +336,31 @@ export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount
       tabIndex={message ? 0 : undefined} aria-live="polite">{feedback}</p>
     {(draft || compact) && f && <fieldset disabled={disabled} className="mt-2 space-y-3">
       <legend className="sr-only">{draft?.pending ? 'Pending confirmation' : 'Set values'}{draft?.base ? ` · editing v${draft.base.version}` : ''}</legend>
-      {activePanel ? <>
+      {activePanel && studioEnabled ? <>
+        {!['unspecified', 'bodyweight'].includes(f.kind) && loadCaption}
+        <div className={styles.pilotFields}>
+          {!['unspecified', 'bodyweight'].includes(f.kind) && <div>
+            {input('load','Actual load')}
+            <div><button type="button" aria-label="Decrease load by 1 lb" onClick={() => adjust('load', -1)}>−</button>
+              <button type="button" aria-label="Increase load by 1 lb" onClick={() => adjust('load', 1)}>+</button></div>
+          </div>}
+          <div>{input('reps','Actual reps')}
+            <div><button type="button" aria-label="Decrease reps" onClick={() => adjust('reps', -1)}>−</button>
+              <button type="button" aria-label="Increase reps" onClick={() => adjust('reps', 1)}>+</button></div>
+          </div>
+          <div>{input('rir','Actual RIR (optional)')}
+            <div><button type="button" aria-label="Decrease RIR" onClick={() => adjust('rir', -1)}>−</button>
+              <button type="button" aria-label="Increase RIR" onClick={() => adjust('rir', 1)}>+</button></div>
+          </div>
+        </div>
+      </> : activePanel ? <>
         <div><p className={fieldLabel}>Reps{!saved && ' (required)'}{f.basis === 'perSide' ? perSideLabel : f.basis === 'alternating' ? ' alternating' : ''}<span className={styles.fieldHint}>{prescription?.reps.min}–{prescription?.reps.max} reps target</span></p><div className={styles.valueControl}>
           <button type="button" className={stepControl} aria-label="Decrease reps" onClick={() => adjust('reps', -1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12" /></svg></button>
           <div className={styles.valueReadout}><input className={fieldControl} aria-label={`Set ${number} Actual reps`} aria-required={!saved} inputMode="numeric" value={f.reps} onFocus={e => e.currentTarget.select()} onChange={e => change('reps', e.target.value)} /><span aria-hidden="true">reps</span></div>
           <button type="button" className={stepControl} aria-label="Increase reps" onClick={() => adjust('reps', 1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12M12 6v12" /></svg></button>
         </div></div>
         {!['unspecified', 'bodyweight'].includes(f.kind) ? <div>
-          <p className={fieldLabel}>{f.kind === 'externalLoad' ? f.convention === 'machineAddedPlatesTotal' ? 'Total plates added (lb) · excludes starting resistance' : f.convention === 'machinePlatesPerArm' ? 'Plates added per arm (lb)' : f.convention === 'smithPlatesTotal' ? 'Total plates added (lb) · excludes Smith bar' : f.convention === 'barbellTotal' ? 'Barbell total (lb)' : f.convention === 'perImplement' ? exercise?.kind === 'catalogSnapshot' && exercise.equipment.some(e => /dumbbell/i.test(e)) ? 'Per dumbbell (lb)' : 'Per implement (lb)' : 'Machine weight (lb)' : f.kind === 'addedLoad' ? 'Added load (lb)' : 'Assistance (lb) · more lbs = easier'}{f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <span className={styles.fieldHint}>Include the bar</span>}</p><div className={styles.valueControl}><button type="button" className={stepControl} aria-label="Decrease load by 1 lb" onClick={() => adjust('load', -1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12" /></svg></button><div className={styles.valueReadout}><input className={fieldControl} aria-label={`Set ${number} Actual load`} aria-describedby={`${targetId}-load-unit${suggestedLoad !== null ? ` ${hintId}` : ''}`} inputMode="decimal" value={f.load} onFocus={e => e.currentTarget.select()} onChange={e => change('load', e.target.value)} /><span id={`${targetId}-load-unit`}>lb</span></div><button type="button" className={stepControl} aria-label="Increase load by 1 lb" onClick={() => adjust('load', 1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12M12 6v12" /></svg></button></div>
-{studioEnabled && opening && !saved && !draft && exercise?.kind === 'catalogSnapshot' && f.kind === exercise.loadKind &&
-            (f.kind !== 'externalLoad' || f.convention === exercise.convention) &&
-            <button className="min-h-11 underline" type="button" onClick={() => change('load', opening)}>Use chosen {opening} lb</button>}
-          {studioEnabled && f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <>
-            <button type="button" className="min-h-11 underline" aria-expanded={platesOpen}
-              onClick={() => setPlatesOpen(!platesOpen)}>Plate guide</button>
-            {platesOpen && <PlateGuide weight={f.load} rack={rack}
-              onApply={(total, equipment) => { onRack?.(equipment); change('load', String(total)); setPlatesOpen(false); }} />}
-          </>}
+          {loadCaption}<div className={styles.valueControl}><button type="button" className={stepControl} aria-label="Decrease load by 1 lb" onClick={() => adjust('load', -1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12" /></svg></button><div className={styles.valueReadout}><input className={fieldControl} aria-label={`Set ${number} Actual load`} aria-describedby={`${targetId}-load-unit${suggestedLoad !== null ? ` ${hintId}` : ''}`} inputMode="decimal" value={f.load} onFocus={e => e.currentTarget.select()} onChange={e => change('load', e.target.value)} /><span id={`${targetId}-load-unit`}>lb</span></div><button type="button" className={stepControl} aria-label="Increase load by 1 lb" onClick={() => adjust('load', 1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12M12 6v12" /></svg></button></div>
           {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Suggested starting load: <strong>{suggestedLoad} lb</strong> <span>· Last time</span></p>}
 <div className={styles.increments}>{[-10, -5, 5, 10].map(delta => <button type="button" key={delta} className={stepControl} aria-label={(delta < 0 ? 'Decrease' : 'Increase') + ' load by ' + Math.abs(delta) + ' lb'} onClick={() => adjust('load', delta)}>{delta < 0 ? '−' : '+'}{Math.abs(delta)}</button>)}</div><button className="min-h-11 px-1 text-sm underline" type="button" onClick={() => change('load', '')}>Clear weight</button>
 
@@ -367,6 +376,24 @@ export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount
       {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || (!draft?.base && !saved && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel ? 'Log set' : 'Record set'}</button>}
       {activePanel && (saved ? <button className="min-h-11 rounded-full border border-slate-300 px-3 text-sm font-medium" onClick={onReturn}>Return to active set</button> : !skipped && <button className="min-h-11 rounded-full border border-slate-300 px-3 text-sm font-medium" onClick={skip}>Skip set</button>)}
       </div>
+      {activePanel && studioEnabled && <>
+        {f.rir && !['0', '1', '2', '3', '4', '5'].includes(selectedRirPreset) && <p className={styles.retainedRir}>RIR: {f.rir} · outside picker presets</p>}
+        <div className={styles.rir} aria-label="RIR presets">{['0','1','2','3','4','5'].map(value =>
+          <button type="button" key={value} aria-label={value + ' RIR'} aria-pressed={selectedRirPreset === value}
+            onClick={() => change('rir', selectedRirPreset === value ? '' : value)}>{value}</button>)}</div>
+        {f.kind === 'bodyweight' ? <p>Bodyweight</p> : f.kind === 'unspecified' ? <p>Load unspecified · choose a load type in Set options if needed</p> : <>
+          {opening && !saved && !draft && exercise?.kind === 'catalogSnapshot' && f.kind === exercise.loadKind &&
+            (f.kind !== 'externalLoad' || f.convention === exercise.convention) &&
+            <button className="min-h-11 underline" type="button" onClick={() => change('load', opening)}>Use chosen {opening} lb</button>}
+          {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Suggested starting load: <strong>{suggestedLoad} lb</strong> <span>· Last time</span></p>}
+          <div className={styles.increments}>{[-10,-5,5,10].map(delta => <button type="button" key={delta} className={stepControl} aria-label={(delta < 0 ? 'Decrease' : 'Increase') + ' load by ' + Math.abs(delta) + ' lb'} onClick={() => adjust('load',delta)}>{delta < 0 ? '−' : '+'}{Math.abs(delta)}</button>)}</div>
+          <button className="min-h-11 px-1 text-sm underline" type="button" onClick={() => change('load','')}>Clear weight</button>
+          {f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <>
+            <button type="button" className="min-h-11 px-3 underline" aria-expanded={platesOpen} onClick={() => setPlatesOpen(!platesOpen)}>Plate guide</button>
+            {platesOpen && <PlateGuide weight={f.load} rack={rack} onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total));setPlatesOpen(false); }} />}
+          </>}
+        </>}
+      </>}
       {!activePanel && !historical && draft?.base?.result && !draft.conflict && <button className={control} onClick={() => { if (clearing) save(true); else setClearing(true); }}>{clearing ? 'Confirm clear erroneous result' : 'Clear erroneous result'}</button>}
       {draft && !activePanel && <button className={control} onClick={cancel}>Cancel</button>}
 

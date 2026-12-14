@@ -38,6 +38,27 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
       await expect(draftTab.getByLabel('Plan name', { exact: true })).toHaveValue(/^Next · /);
     } finally { await draftTab.close(); }
     pass('Studio reads finished results and opens an independent, editable next block');
+    for (const tab of ['Progress', 'Program', 'Train', 'Today']) {
+      await page.getByRole('link', { name: tab, exact: true }).click();
+      if (tab === 'Progress') {
+        await expect(page.getByRole('heading', { name: 'What changed?' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Workout history' })).toBeVisible();
+        await page.getByRole('button', { name: 'Effort', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Average RIR by session' })).toBeVisible();
+      } else if (tab === 'Program') {
+        await expect(page.getByRole('navigation', { name: 'Program weeks' })).toBeVisible();
+      } else {
+        await expect(page.getByRole('heading', { level: 1, name: tab === 'Train' ? /Workout preview/ : /Today/ })).toBeVisible();
+      }
+      for (const width of [1280, 390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), tab + ' overflow at ' + width);
+        await page.screenshot({ path: resolve(artifact, tab + '-' + width + '.png') });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    pass('Studio tabs display the saved block and verified history at desktop and mobile widths');
 
   }
   await page.goto(url);
@@ -47,6 +68,10 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
     const coach = active.getByText('Coach · working sets', { exact: true });
     await coach.click();
     await expect(active.getByText('Set a baseline', { exact: true })).toBeVisible();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.screenshot({ path: resolve(artifact, 'Coach-' + width + '.png') });
+    }
     await coach.click();
     await expect(active.getByLabel('Set 1 Actual load', { exact: true })).toHaveValue('132.28');
     await expect(active.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('');
@@ -372,7 +397,7 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   await shot('completed-review-320');
   pass('Reduced viewport, numeric keyboard attributes, keyboard navigation, finish cancel/confirm to Home, completed review and historical correction');
   await page.goto(home + '&view=program');
-  await expect(page.getByText('Your saved prescriptions, week by week.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Program weeks' })).toBeVisible();
   await page.locator('[data-occurrence-id] > summary').last().click();
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 }); await assertPoundSurface(page);

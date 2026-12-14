@@ -269,3 +269,97 @@
   }
   .budget, .sectionHead { scroll-margin-top: 12px; }
 }
+
+.screen[data-studio] {font:inherit;--ink:var(--pilot-ink);--line:var(--pilot-line);--muted:var(--pilot-muted)}
+.intro,.intro a,.adjust,.day { display:flex;align-items:center;gap:10px }
+.intro {justify-content:space-between;margin-bottom:20px}
+.intro h1 {font-size:40px;letter-spacing:-.05em;font-weight:680;line-height:1.17}
+.intro a {font-size:15px;font-weight:600;min-height:44px;flex-shrink:0}
+
+.session .workoutPreview {gap:18px}
+.session .workoutPreview > div:first-child {display:block;padding:32px}
+.session .workoutPreview > div:first-child > svg {width:52%;top:0;right:0}
+.session .workoutPreview > div:first-child > h2 {font:680 clamp(42px,5vw,64px)/1.17 system-ui;letter-spacing:-.06em;margin:18px 0 4px;max-width:68%}
+.session .workoutPreview > div:first-child > .support {font-size:15px;margin-top:6px;color:#e1ebdd}
+.day {color:#d4f67b;font-size:12px;font-weight:720;letter-spacing:.09em;text-transform:uppercase}
+.adjust {font-size:14px;font-weight:600;color:#d4f67b;min-height:44px;gap:5px;width:fit-content}
+.adjust svg {width:17px}
+.session .adjust + .previewActions {margin-top:8px}
+.session .previewActions .primary {display:flex;justify-content:center;align-items:center;gap:10px;border-radius:14px;min-height:52px;font-size:16px;font-weight:600}
+.session .previewActions .actionIcon {display:none}
+.screen[data-studio] .session [data-opening] {background:var(--pilot-soft);color:var(--ink);border:1px solid var(--line);overflow-wrap:anywhere}
+.session [data-opening] summary span:first-of-type {flex:1;min-width:0}
+.session [data-opening] summary svg {flex-shrink:0}
+.session .workoutPreview > section {background:var(--pilot-card);padding:20px}
+.session .exerciseCards {gap:0;margin-top:0}
+.session .exerciseCards details {background:transparent;border:0;border-radius:0}
+.session .exerciseCards li+li {border-top:1px solid var(--line)}
+.session .exerciseCards summary {gap:10px;padding:12px 0;min-height:66px}
+.session .exerciseCards details[open] summary {background:var(--pilot-soft)}
+.session .exerciseNumber {background:light-dark(#f0f3ec,#2a4236);color:var(--ink);border-radius:12px;width:38px;height:38px;font-size:13px;font-weight:500}
+.session .exerciseSummary h4 {font-size:16px;font-weight:680;line-height:1.17}
+.session .exerciseSummary span {font-size:13px;color:var(--muted)}
+.session .exerciseHeading h3 {font-size:22px;letter-spacing:-.035em;font-weight:680}
+.session .exerciseHeading button {color:var(--ink)}
+.screen[data-studio] .choices {gap:0;background:var(--pilot-card);padding:8px;border-radius:20px}
+.screen[data-studio] .choices .choice {border:0;background:transparent;color:var(--ink)}
+.screen[data-studio] .choices .active {background:var(--pilot-soft)}
+@media(max-width:799px){
+ .intro {margin-bottom:12px}
+ .intro h1 {font-size:32px}
+ .session .workoutPreview {gap:14px}
+ .session .workoutPreview > div:first-child {padding:22px;border-radius:20px}
+ .session .workoutPreview > div:first-child > h2 {font-size:40px;margin-top:14px}
+ .session .workoutPreview > div:first-child > svg {width:48%;top:12px;right:-2%}
+ .session .workoutPreview > section {padding:16px}
+ .session .exerciseHeading h3 {font-size:20px}
+}
+@media(max-width:360px){
+ .session .workoutPreview > div:first-child > svg {width:42%}
+ .session .workoutPreview > div:first-child > .support {font-size:13px}
+ .intro a {gap:2px;font-size:13px}
+}
+
+.screen[data-studio] :is(.programTitle,.pilotTitle) {display:block;position:relative;margin:0 0 24px}
+.screen[data-studio] :is(.programTitle,.pilotTitle) h1 {font-size:clamp(32px,4vw,40px);line-height:1.17;letter-spacing:-.05em;margin-top:6px}
+.screen[data-studio] .eyebrow {font-size:12px;font-weight:720;letter-spacing:.09em;color:var(--muted)}
+.returnLink {position:absolute;right:0;top:-12px;display:flex;align-items:center;min-height:44px;font-size:13px;font-weight:600}
+.screen[data-studio] .program,.report {display:grid;gap:18px;align-items:start;grid-template-columns:minmax(0,1fr)}
+.screen[data-studio] .programHero,.screen[data-studio] .program>section:last-child,.report>section {
+ background:var(--pilot-card);color:var(--ink);border:1px solid var(--line);padding:18px;border-radius:20px;min-width:0;overflow-wrap:anywhere
+}
+.screen[data-studio] .programHero {gap:0}
+.screen[data-studio] .programHero .support,.report p {font-size:15px;color:var(--muted);margin-top:6px}
+.screen[data-studio] .programHero>p.support {font-size:12px}
+.screen[data-studio] .programHero h2,.report :is(h2,h3) {font-size:20px;font-weight:680;letter-spacing:-.035em;margin:0}
+.screen[data-studio] .program .weeks {display:grid;gap:0;padding:0}
+.screen[data-studio] .weeks button {display:flex;align-items:center;justify-content:space-between;gap:6px;border:0;border-radius:12px;background:transparent;color:var(--ink);padding:10px;min-height:54px;font-size:15px}
+.screen[data-studio] .weeks button span {font-weight:450;font-size:14px}
+.screen[data-studio] .weeks button.selected {background:var(--pilot-soft);color:var(--ink)}
+.screen[data-studio] .programGrid {display:block}
+.screen[data-studio] .programWorkout {border-radius:0;border:0;border-bottom:1px solid var(--line);background:transparent}
+.screen[data-studio] .programWorkout .workoutSummary {padding:14px 25px 14px 4px;font-size:16px;background:transparent}
+.screen[data-studio] .programDisclosure {left:auto;right:6px;font-size:20px}
+.screen[data-studio] .programWorkoutMeta {color:var(--muted);font-size:13px;margin-top:3px}
+.screen[data-studio] .programWorkout .tag {background:var(--pilot-soft);color:var(--ink)}
+.reportCard>label,.reportCard>.row {display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:8px;flex-wrap:wrap}
+.reportCard select {max-width:100%;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+.reportCard>select {width:100%}
+.report .eyebrow {margin-top:0}
+.report summary {cursor:pointer;padding:12px 20px 12px 0;list-style:none;position:relative;border-top:1px solid var(--line)}
+.report summary::after {content:'+';position:absolute;right:4px;top:16px}
+.report details[open]>summary::after {content:'−'}
+.report summary>* {display:block}
+.report summary :is(small,span) {font-size:13px;color:var(--muted)}
+.signals,.switcher,.chart {display:flex;gap:6px;margin-block:14px}
+.report :is(.signals,.switcher) button {flex:1;min-width:0;padding:10px 0;background:var(--pilot-soft);color:var(--ink);font-size:12px;border:0;border-radius:14px}
+.report .signals b {display:block;font-size:24px}
+.report :is(.signals,.switcher) button[aria-pressed=true] {background:#18342c;color:#d4f67b}
+.chart {align-items:end;overflow-x:auto}
+.chart a {min-width:48px;text-align:center;font-size:13px}
+.chart i {display:block;background:light-dark(#285543,#d4f67b);border-radius:8px;margin:6px auto;width:32px}
+@media(min-width:800px){
+ .screen[data-studio] .program,.report {grid-template-columns:minmax(0,1.46fr) minmax(0,1fr);gap:24px}
+ .report>section:first-child,.report>button,.report>p {grid-column:1/-1}
+ .screen[data-studio] .programHero,.screen[data-studio] .program>section:last-child,.report>section {padding:24px;border-radius:24px}
+}

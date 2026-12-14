@@ -1,5 +1,7 @@
 'use client';
 
+import { StudioIcon } from './StudioIcon';
+import { fitSession } from '@/lib/engine/trainer2/session-fit';
 import { StudioIron } from './StudioIron';
 import { studioEnabled } from './studio';
 import { OpeningLoads, SessionReflection } from './StudioPreferences';
@@ -66,7 +68,7 @@ export function WorkoutPrescription({ workout, resultRow, previous }: { workout:
       </li>)}</ol></section>)}</div>;
 }
 
-export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlanComplete, document, program = false }: { accountId: string; ownershipEpoch: number; planId?: string; executionId?: string; onPlanComplete?: () => void; document?: DraftDocument; program?: boolean }) {
+export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlanComplete, document, studioView, program = false }: { accountId: string; ownershipEpoch: number; planId?: string; executionId?: string; onPlanComplete?: () => void; document?: DraftDocument; studioView?: 'train' | 'progress'; program?: boolean }) {
   const [next, setNext] = useState<z.infer<typeof nextWorkoutRead> | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [execution, setExecution] = useState<ExecutionRead | null>(null);
@@ -182,7 +184,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
   return <div className="space-y-4">{next && !executionId && <PendingExerciseAmendment key={`amendment:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch} onLock={setAmendmentLocked} refresh={async () => { const result = await load(); if (!result || !("occurrences" in result)) throw new Error("Read failed"); return result; }} />}{finishedMessage && <p role="status" className="rounded-xl bg-teal-100 p-4 text-teal-950">Workout finished. <a className="underline" href={url(finishedMessage)}>View saved results</a></p>}{message && (!document || !next || executionId || program) && <p role="status">{message}</p>}
     {pending && (!document || !next || executionId || program) && <button className={control} disabled={busy} onClick={() => void submit(pending)}>Check again</button>}
     {failed && !pending && (!document || !next || executionId || program) && <button className={control} onClick={() => void load()}>Reload workout</button>}
-    {execution && <section className={logger.screen} data-studio={studioEnabled || undefined}><h2 className="text-xl font-semibold">{execution.lifecycle === 'Discarded' ? 'Workout attempt discarded' : execution.lifecycle === 'Finished' ? 'Workout finished' : execution.initial.occurrence.name}</h2>
+    {execution && <section className={logger.screen} data-studio={studioEnabled || undefined}>{(!studioEnabled || execution.lifecycle !== 'Open') && <><h2 className="text-xl font-semibold">{execution.lifecycle === 'Discarded' ? 'Workout attempt discarded' : execution.lifecycle === 'Finished' ? 'Workout finished' : execution.initial.occurrence.name}</h2>
       <p className="text-slate-600">{execution.lifecycle === 'Discarded' ? 'This attempt was discarded. Its original start and prescription are retained. Discarding this attempt did not complete or skip the scheduled workout.' : execution.lifecycle === 'Finished' ? 'Latest saved results appear below. Corrections preserve completion and the original targets. Result history shows what was acknowledged at finish.' : ''}</p>
       {execution.discard && <p>Started {execution.initial.startedAt}. Discarded {execution.discard.discardedAt}.</p>}
       {execution.finish && <p className="text-sm text-slate-600">
@@ -192,7 +194,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
       </p>}
       {studioEnabled && execution.lifecycle === 'Finished' && <><SessionReview execution={execution} /><SessionReflection key={execution.executionId} account={accountId} epoch={ownershipEpoch} id={execution.executionId} /></>}
       {execution.lifecycle === 'Finished' && <ExerciseSwapHistory execution={execution} />}
-      {execution.lifecycle === 'Finished' && execution.initial.occurrence.positions.map(p => { const changed = effectiveOccurrence(execution).positions.find(e => e.id === p.id)!; return execution.swaps?.some(s => s.positionId === executionPositions(execution).find(o => o.sourcePositionId === p.id)?.id) ? <p key={p.id}>{exerciseTitle(changed.exercise)} · originally {exerciseTitle(p.exercise)}</p> : null; })}<p className="font-medium text-teal-800">{execution.initial.stage.name} · {effortSummary(effectiveOccurrence(execution))}</p><a className="inline-block min-h-11 py-2 text-sm text-teal-800 underline" href={trainingUrl(execution.initial.planId)}>Back to training</a>
+      {execution.lifecycle === 'Finished' && execution.initial.occurrence.positions.map(p => { const changed = effectiveOccurrence(execution).positions.find(e => e.id === p.id)!; return execution.swaps?.some(s => s.positionId === executionPositions(execution).find(o => o.sourcePositionId === p.id)?.id) ? <p key={p.id}>{exerciseTitle(changed.exercise)} · originally {exerciseTitle(p.exercise)}</p> : null; })}<p className="font-medium text-teal-800">{execution.initial.stage.name} · {effortSummary(effectiveOccurrence(execution))}</p><a className="inline-block min-h-11 py-2 text-sm text-teal-800 underline" href={trainingUrl(execution.initial.planId)}>Back to training</a></>}
 
       {execution.lifecycle === 'Open' ? <ActiveWorkout key={`active:${execution.executionId}`} execution={execution} ownershipEpoch={ownershipEpoch} locked={finishLocked || discardLocked} inputStates={inputStates} onInputState={onInputState} onSwapLock={setSwapLocked}
         refreshExecution={async () => { const value = await load(); if (!value || !('results' in value)) throw new Error('Read failed'); return value; }}
@@ -224,22 +226,30 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
       const previewMessage = message || (selectedRow?.status === 'Skipped' ? 'Explicitly skipped. The saved prescription is retained below.' : next.execution && !selectedOpen ? 'Finish or discard the open workout before starting another.' : next.lifecycle === 'Completed' ? 'Program complete. Saved workouts remain available for review.' : '');
       const eligible = !!selectedWorkout && (next.eligibleOccurrenceIds ?? [next.occurrence?.id]).includes(selectedWorkout.id);
       const previewWorkout = selectedOpen ? next.execution!.initial.occurrence : selectedWorkout;
+      const day = effectiveDocument?.occurrences.filter(o => o.stageId === previewWorkout?.stageId).findIndex(o => o.id === previewWorkout?.id) ?? -1;
       const Hero = studioEnabled && document ? 'div' : Fragment;
+      const skipAction = <SkipWorkout key={`skip:${accountId}:${next.planId}`} next={next} selectedOccurrence={selectedWorkout ?? undefined} ownershipEpoch={ownershipEpoch}
+          blocked={busy || failed || !!pending || advanceLocked || amendmentLocked} onLock={setSkipLocked} refresh={async (command, planCompleted) => {
+            const value = await load(undefined, command, planCompleted); if (!value || !('occurrences' in value)) throw new Error('Plan read failed');
+          }} />;
       const preview = <div className={styles.workoutPreview} data-workout-preview>
         <Hero>
         {studioEnabled && document && <StudioIron />}
+        {studioEnabled && document && (eligible || selectedOpen) ?
+          <p className={styles.day}>{selectedOpen ? 'In progress' : 'Up next'}{day >= 0 && ' · Day ' + (day + 1)}</p> :
         <div className={styles.previewHeading}><p className={styles.eyebrow}>{selectedRow?.status === 'Finished' || selectedRow?.status === 'Skipped' ? 'Workout review' : 'Workout preview'}</p>
-          <span className={styles.tag}>{selectedOpen ? 'In progress' : selectedRow?.status === 'Finished' ? 'Finished' : selectedRow?.status ?? 'No workout selected'}</span></div>
+          <span className={styles.tag}>{selectedOpen ? 'In progress' : selectedRow?.status === 'Finished' ? 'Finished' : selectedRow?.status ?? 'No workout selected'}</span></div>}
         <h2>{previewWorkout?.name ?? (next.lifecycle === 'Completed' ? 'Plan complete' : 'Week complete')}</h2>
         {previewWorkout && <p className={styles.support}>{previewWorkout.positions.length} exercises · {previewWorkout.positions.reduce((n, p) => n + p.targets.length, 0)} sets</p>}
+        {studioEnabled && document && eligible && !selectedOpen && previewWorkout?.positions.some(p => p.targets.length) &&
+          <a className={styles.adjust} href="#studio-time" onClick={event => event.currentTarget.ownerDocument.getElementById('studio-time')?.setAttribute('open', '')}>
+            <StudioIcon name="timer" />~{fitSession(previewWorkout, { minutes: 45, priority: '', requiredOnly: false, choices: new Map() }).full} min · Adjust <StudioIcon name="right" />
+          </a>}
         <div className={styles.previewActions}>
         {pending && document ? <button className={styles.primary} disabled={busy} onClick={() => void submit(pending)}>Check again</button> : failed && document ? <button className={styles.primary} onClick={() => void load()}>Reload workout</button> : selectedOpen ? <a className={styles.primary} href={url(next.execution!.executionId)}>Resume workout</a> :
           selectedRow?.executionId ? <a className={styles.primary} href={url(selectedRow.executionId)}>View results</a> :
-          eligible ? <button className={styles.primary} disabled={busy || !!pending || failed || !!next.execution || skipLocked || advanceLocked || amendmentLocked} onClick={start}><svg className={styles.actionIcon} aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 4v16l12-8z" /></svg>Start workout</button> : null}
-        <SkipWorkout key={`skip:${accountId}:${next.planId}`} next={next} selectedOccurrence={selectedWorkout ?? undefined} ownershipEpoch={ownershipEpoch}
-          blocked={busy || failed || !!pending || advanceLocked || amendmentLocked} onLock={setSkipLocked} refresh={async (command, planCompleted) => {
-            const value = await load(undefined, command, planCompleted); if (!value || !('occurrences' in value)) throw new Error('Plan read failed');
-          }} />
+          eligible ? <button className={styles.primary} disabled={busy || !!pending || failed || !!next.execution || skipLocked || advanceLocked || amendmentLocked} onClick={start}><svg className={styles.actionIcon} aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 4v16l12-8z" /></svg>Start workout{studioEnabled && <StudioIcon name="arrow" />}</button> : null}
+        {!studioEnabled && skipAction}
         </div>
         {document && previewMessage && <p role="status" className={styles.previewFeedback}>{previewMessage}</p>}
         {!document && message === '' && !previewWorkout && <p className={styles.support}>Program complete. Saved workouts remain available for review.</p>}
@@ -247,12 +257,13 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
         {studioEnabled && eligible && !next.execution && !pending && previewWorkout &&
           <OpeningLoads next={next} epoch={ownershipEpoch} workout={previewWorkout} />}
         {previewWorkout && <PlannedWorkout workout={previewWorkout} design={!!document} hideLoad />}
+        {studioEnabled && skipAction}
       </div>;
       const advancement = <AdvanceWeek key={`advance:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch}
         blocked={busy || failed || !!pending || amendmentLocked || (!program && skipLocked)} onLock={setAdvanceLocked} refresh={async () => {
           const value = await load(); if (!value || !('occurrences' in value)) throw new Error('Plan read failed'); return value;
         }} />;
-      return document ? <TrainingOverview epoch={ownershipEpoch} document={effectiveDocument!} next={next} program={program} selectedId={selectedId ?? undefined}
+      return document ? <TrainingOverview studioView={studioView} epoch={ownershipEpoch} document={effectiveDocument!} next={next} program={program} selectedId={selectedId ?? undefined}
         locked={busy || !!pending || failed || skipLocked} onSelect={setSelectedId} preview={preview} advancement={advancement} /> :
         <>{!program && preview}{advancement}</>;
     })()}

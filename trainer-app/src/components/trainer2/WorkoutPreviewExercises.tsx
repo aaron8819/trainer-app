@@ -1,5 +1,6 @@
 'use client';
 
+import { studioEnabled } from './studio';
 import { useState } from 'react';
 import { WorkoutWarmup } from './WorkoutWarmup';
 import { exerciseTitle } from './exercise-title';
@@ -13,7 +14,7 @@ export function WorkoutPreviewExercises({ workout }: { workout: WorkoutIntent })
   return <section aria-label="Planned workout">
     <WorkoutWarmup text={workout.warmup} />
     <div className={styles.exerciseHeading}>
-      <h3>Exercises</h3>
+      <h3>{studioEnabled ? 'Session plan' : 'Exercises'}</h3>
       <button type="button" aria-controls={listId} aria-expanded={allOpen}
         onClick={() => setExpanded(allOpen ? new Set() : new Set(workout.positions.map(p => p.id)))}>
         {allOpen ? 'Collapse all' : 'Expand all'}
@@ -31,7 +32,7 @@ export function WorkoutPreviewExercises({ workout }: { workout: WorkoutIntent })
           });
         }}>
           <summary>
-            <span className={styles.exerciseNumber} aria-hidden="true">{index + 1}</span>
+            <span className={styles.exerciseNumber} aria-hidden="true">{studioEnabled ? String(index + 1).padStart(2, '0') : index + 1}</span>
             <span className={styles.exerciseSummary}>
               <h4>{exerciseTitle(position.exercise)}</h4>
               {targetGroups(position.targets.map(target => ({ ...target, measurement: null })))

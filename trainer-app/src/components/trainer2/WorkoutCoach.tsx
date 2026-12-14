@@ -1,3 +1,4 @@
+import { StudioIcon } from './StudioIcon';
 import { useEffect, useState } from 'react';
 import { coachingEvidence, type CoachingEvidence } from '@/lib/trainer2-contracts/coaching';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
@@ -31,12 +32,12 @@ export function WorkoutCoach({ execution, positionId, rack, increment }: { incre
   const bar = goal?.load?.kind === 'externalLoad' && goal.load.convention === 'barbellTotal' && goal.load.unit === 'lb';
   const unbuildable = bar && goal.increment === 'applied' && goal.load && 'value' in goal.load &&
     !platePlan(Number(goal.load.value), rack)?.exact;
-  return <details className="mt-2 rounded-xl bg-[#18342c] px-3 text-white" onToggle={event => {
+  return <details className="mt-2 rounded-xl bg-[#eaf1e2] px-3 text-[#18342c] open:bg-[#18342c] open:text-white" onToggle={event => {
     setData(null);
     setFailed(false);
     setOpen(event.currentTarget.open);
   }}>
-    <summary className="cursor-pointer py-3 text-sm font-semibold">Coach · working sets</summary>
+    <summary className="flex min-h-11 cursor-pointer items-center justify-between text-sm font-semibold"><span className="flex items-center gap-2"><StudioIcon name="spark" />Coach · working sets</span><span aria-hidden="true">Why? ›</span></summary>
     {open && <div className="pb-3 text-sm">
       {failed || (data && !goal) ? <p>Comparison unavailable. Reopen to retry.</p> : !goal ? <p>Checking prior workouts…</p> :
         <>
@@ -44,8 +45,12 @@ export function WorkoutCoach({ execution, positionId, rack, increment }: { incre
             {unbuildable ? <p>Check the plate guide. This increase does not fit the selected rack.</p> : <>
               <strong className="text-[#d4f67b]">{goal.title}</strong>
               {goal.load && <span> · {loadLabel(goal.load)}</span>}
-              <p>{goal.detail}</p>
-              {goal.reps && <p>Rep targets by set · {goal.reps.join(' / ')}</p>}
+              <p className="mt-2 leading-relaxed">{goal.detail}</p>
+              {goal.reps && <div className="my-3 flex flex-wrap gap-2" aria-label="Rep targets by set">
+                {goal.reps.map((reps, i) => <span className="rounded-xl bg-white/10 px-3 py-2 text-center" key={i}>
+                  <small className="block">Set {i + 1}</small><strong>{reps} reps</strong>
+                </span>)}
+              </div>}
             </>}
           </div>
           {goal.increment !== 'none' &&

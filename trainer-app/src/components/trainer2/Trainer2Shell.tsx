@@ -1,6 +1,7 @@
 'use client';
 
 import { studioEnabled } from './studio';
+import { StudioIcon } from './StudioIcon';
 import Link from 'next/link';
 import { createContext, Suspense, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -18,7 +19,7 @@ export function useTrainer2Destination(planId: string | undefined, builder = fal
 
 export function Trainer2Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [theme, setTheme] = useState('Light');
+  const [theme, setTheme] = useState('System');
   const [systemDark, setSystemDark] = useState(false);
   useEffect(() => {
     if (!studioEnabled) return;
@@ -28,7 +29,7 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
     prefers?.addEventListener?.('change', update);
     const restoreAppearance = () => { try {
       const value = localStorage.getItem('studio.appearance');
-      if (value === 'Dark' || value === 'System') setTheme(value);
+      if (value === 'Dark' || value === 'Light') setTheme(value);
     } catch { /* Use the default appearance. */ } };
     restoreAppearance();
     return () => prefers?.removeEventListener?.('change', update);
@@ -64,6 +65,31 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
   const active = pathname === '/trainer2/dev/drafts' && destination.builder ? 'Builder' : params.get('view') === 'program' ? 'Program' : 'Training';
   const items = [{ label: 'Training', href: training }, { label: 'Program', href: program },
     { label: 'Builder', href: `/trainer2/dev/drafts?view=builder${builderId ? `&planId=${encodeURIComponent(builderId)}` : ''}` }, { label: 'Settings', href: '/trainer2/auth' }];
+  if (studioEnabled && planId) {
+    const tab = params.get('view');
+    const pages = [
+      { name: 'Today', href: training },
+      { name: 'Train', href: training + '&view=train' },
+      { name: 'Progress', href: training + '&view=progress' },
+      { name: 'Program', href: program },
+    ] as const;
+    return <header className={styles.mast}>
+      <div className={styles.mastInner}>
+        <div className={styles.logo}><span><StudioIcon name="Train" /></span>Trainer<sup>03</sup></div>
+        <nav aria-label="Trainer2 navigation" className={styles.tabs} style={{ bottom: bottomOffset }}>
+          {pages.map(({ name, href }) => <Link key={name} href={href} prefetch={false}
+            aria-current={(name === 'Today' ? !tab : tab === name.toLowerCase()) ? 'page' : undefined}>
+            <StudioIcon name={name} />{name}
+          </Link>)}
+        </nav>
+        <details className={styles.profile}>
+          <summary>Personal <span aria-hidden="true">⚙</span></summary>
+          <div><Link href={items[2].href}>Builder</Link><Link href="/trainer2/auth">Settings</Link>
+            <Link href="/trainer2?view=program">Program history</Link></div>
+        </details>
+      </div>
+    </header>;
+  }
   return <nav aria-label="Trainer2 navigation" className={styles.navigation} style={{ bottom: bottomOffset }}>
       <span className={styles.brand}>{studioEnabled && <span aria-hidden="true"><NavigationIcon label="Training" /></span>}
         Trainer{studioEnabled && <sup>03</sup>}</span>

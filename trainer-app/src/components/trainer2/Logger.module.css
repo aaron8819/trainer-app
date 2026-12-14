@@ -239,3 +239,39 @@
     max-height: calc(100dvh - 24px); overflow: auto; padding: 5px; margin-top: 0;
   }
 }
+
+.screen[data-studio] {font-family:system-ui,sans-serif;letter-spacing:-.015em;--ink:var(--pilot-ink);--muted:var(--pilot-muted);--line:var(--pilot-line)}
+.screen[data-studio] .card,.screen[data-studio] .queue,.screen[data-studio] .actions {background:var(--pilot-card);color:var(--ink);box-shadow:none}
+.screen[data-studio] .card h3 {font-size:25px;letter-spacing:-.05em;font-weight:680}
+.screen[data-studio] .actions {grid-template-columns:1fr;gap:4px;position:static;margin:0;padding:0}
+.screen[data-studio] .actions > :first-child {order:0;min-height:58px;font-size:17px;border-radius:16px;background:light-dark(#18342c,#d4f67b);color:light-dark(white,#12251d)}
+.screen[data-studio] .actions > :nth-child(2) {background:transparent;color:var(--muted);border:0}
+.setTable {margin-top:12px;border-block:1px solid var(--line);padding:6px 0}
+.setTable>div,.setTable>button {display:grid;grid-template-columns:12% 38% 34% 16%;align-items:center;text-align:center;width:100%;border-radius:12px;min-height:34px;font-size:13px;color:var(--muted)}
+.screen .setTable>button {min-height:44px;font-size:14px}
+.setTable strong {color:var(--ink)}
+.screen[data-studio] .setTable button[aria-current=step] {background:light-dark(#e7f4cf,#354e2d);color:light-dark(#234a26,#e3f7c1)}
+.pilotFields {display:flex;gap:8px}
+.pilotFields>div {flex:1;min-width:0;display:flex;flex-direction:column;justify-content:space-between;border:1px solid var(--line);border-radius:16px;background:light-dark(#f7f9f5,#21332b);overflow:hidden}
+.pilotFields>div:first-child:nth-last-child(3){flex:1.22}
+.pilotFields label {text-align:center;display:flex;flex-direction:column;justify-content:space-between;flex:1;font-size:11px;text-transform:uppercase;font-weight:680;padding-top:10px}
+.screen .pilotFields input {min-width:0;width:100%;border:none;background:transparent;text-align:center;font-size:27px;letter-spacing:-.04em;padding:2px;font-weight:660;color:var(--ink)}
+.pilotFields>div>div {display:flex;border-top:1px solid var(--line)}
+.screen .pilotFields button {min-width:0;flex:1;font-size:22px;font-weight:550}
+.pilotFields button+button {border-left:1px solid var(--line)}
+.screen .pilotFields :is(button,input):focus-visible {outline-offset:-3px}
+@media(max-width:600px){.screen[data-studio] .card{padding:8px 14px}.pilotFields{gap:5px}}
+@media(max-width:360px){.screen[data-studio] .card{padding-inline:9px}.screen .setTable>button{font-size:12px}}
+
+.sessionBar,.sessionBar a {display:flex;align-items:center;gap:4px;font-weight:600;font-size:15px}
+.sessionBar {justify-content:space-between;margin-bottom:8px}
+.sessionBar a {min-height:44px;min-width:0}
+.sessionBar svg {flex-shrink:0}
+.sessionBar .finishLink {border-radius:12px;background:var(--pilot-soft);padding-inline:14px;flex-shrink:0}
+.screen .setTable>div button {min-height:34px;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.screen[data-studio] .target {background:transparent;color:var(--muted);padding:0;font-size:14px}
+.screen[data-studio] .card .pilotFields label {font:680 11px/1.15 system-ui;letter-spacing:.03em;text-align:center}
+.screen[data-studio] .pilotFields input {padding:0;font-size:27px;min-height:42px;line-height:1.2}
+.screen[data-studio] .card {border-radius:20px}
+.screen[data-studio] .queue {border-radius:20px;padding:16px}
+@media(max-width:360px){.sessionBar a,.sessionBar button {font-size:13px}.sessionBar .finishLink {padding-inline:8px}}

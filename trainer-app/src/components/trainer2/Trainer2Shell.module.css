@@ -86,9 +86,9 @@
 
 .shell[data-theme="Dark"] { color-scheme: dark; }
 .shell[data-theme="Dark"] {
-  --studio-page: light-dark(#f6f6f0, #101d19);
-  --studio-card: light-dark(#fff, #20352e);
-  --studio-text: light-dark(#18342c, #f2f8ef);
+  --studio-page: var(--pilot-paper);
+  --studio-card: var(--pilot-card);
+  --studio-text: var(--pilot-ink);
   color: var(--studio-text);
   background: var(--studio-page);
 }
@@ -99,15 +99,15 @@
   color: var(--studio-text);
   background: var(--studio-page);
 }
-.shell[data-theme="Dark"] :is(section, article, details, dialog, textarea, select, input, .navigation) {
+.shell[data-theme="Dark"] :where(section, article, details, dialog, textarea, select, input, .navigation):not(:where(.mast *, main [data-studio] article, main [data-studio] section)) {
   background-color: var(--studio-card);
   color: var(--studio-text);
   border-color: light-dark(#d4ded3, #51675e);
 }
-.shell[data-theme="Dark"] :is(button, a, summary, label, [class*="text-slate"], [class*="text-teal"]) {
+.shell[data-theme="Dark"] :where(button, a, summary, label, [class~="text-amber-900"], [class*="text-slate"], [class*="text-teal"]):not(:where(.mast *)) {
   color: var(--studio-text);
 }
-.shell[data-theme="Dark"] :is(button, .navigation a) {
+.shell[data-theme="Dark"] :where(button, .navigation a) {
   background-color: var(--studio-card);
   border-color: light-dark(#bad0bf,#617568);
 }
@@ -116,14 +116,11 @@
   color: #18342c;
 }
 
-.shell[data-theme="Dark"] :is([class*="bg-white"],[class*="bg-slate-"],[class*="bg-green-50"],[class*="bg-teal-50"],[class*="valueControl"],[class*="valueReadout"],[class*="choice"],[class*="previewExercises"]) {
+.shell[data-theme="Dark"] :is([class*="bg-white"],[class*="bg-slate-"],[class*="bg-green-50"],[class*="bg-teal-50"],[class*="previewExercises"]) {
   background-color:#20352e;
   color:#f2f8ef;
 }
-.shell[data-theme="Dark"] :is([class*="hero"], [class*="programHero"], [class*="target"], [class*="step"], [class*="status"], [class*="muted"]) {
-  background-color:#264337;
-  color:#f2f8ef;
-}
+
 .shell[data-theme="Dark"] .navigation a[aria-current] { background:#d4f67b; color:#18342c; }
 
 .shell[data-studio] {
@@ -139,7 +136,7 @@
 .logo { font-size:24px;letter-spacing:-1.2px;font-weight:780;gap:7px }
 .logo span,.profile span { display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:#18342c;color:#d4f67b }
 .logo svg { transform:rotate(-36deg);stroke-width:2.6 }
-.logo sup { font-size:12px;color:light-dark(#638056,#b5d595);letter-spacing:0 }
+.logo sup { font-size:12px;color:light-dark(#536f48,#b5d595);letter-spacing:0 }
 .profile {position:relative;font-size:13px;color:var(--pilot-muted)}
 .profile summary { cursor:pointer;min-height:44px;list-style:none }
 .profile span { background:light-dark(#dfe9d5,#304737);color:var(--pilot-ink);border-radius:50%;font-size:18px }

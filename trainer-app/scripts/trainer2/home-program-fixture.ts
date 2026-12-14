@@ -124,7 +124,18 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     const webPort=await new Promise<number>((res,rej)=>{const probe=createServer();probe.once('error',rej);probe.listen(0,'127.0.0.1',()=>{const a=probe.address();assert(a&&typeof a!=='string');probe.close(e=>e?rej(e):res(a.port));});});
     base=`http://127.0.0.1:${webPort}`;home=emptyAccount ? `${base}/trainer2` : `${base}/trainer2/dev/drafts?planId=${planId}`;
     const readinessKey=randomBytes(32).toString('hex');
-    server=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'dev','--webpack','--hostname','127.0.0.1','--port',String(webPort)],{detached:linuxJob,windowsHide:true,stdio:'pipe',env:{...authWebPlatformEnvironment(process.env),NODE_ENV:'development',NEXT_PUBLIC_TRAINER_STUDIO:process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? '1' : '0',TRAINER2_LOCAL_DRAFTS:'enabled',TRAINER2_OWNER_USER_ID:accountId,TRAINER2_APP_ORIGIN:base,TRAINER2_IDENTITY_CONNECTION_STRING:url('trainer2_identity_runtime'),TRAINER2_READ_CONNECTION_STRING:url('trainer2_draft_reader'),TRAINER2_WRITE_CONNECTION_STRING:url('trainer2_draft_runtime'),TRAINER2_READINESS_KEY:readinessKey,NODE_OPTIONS:`--require="${resolve('scripts/trainer2/web-readiness-preload.cjs').replaceAll('\\','/')}"`}});
+    server=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'dev','--webpack','--hostname','127.0.0.1','--port',String(webPort)],{detached:linuxJob,windowsHide:true,stdio:'pipe',env:{
+      ...authWebPlatformEnvironment(process.env),NODE_ENV:'development',
+      NEXT_PUBLIC_TRAINER_STUDIO:process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? '1' : '0',
+      TRAINER2_LOCAL_DRAFTS:'enabled',
+      TRAINER2_OWNER_USER_ID:accountId,
+      TRAINER2_APP_ORIGIN:base,
+      TRAINER2_IDENTITY_CONNECTION_STRING:url('trainer2_identity_runtime'),
+      TRAINER2_READ_CONNECTION_STRING:url('trainer2_draft_reader'),
+      TRAINER2_WRITE_CONNECTION_STRING:url('trainer2_draft_runtime'),
+      TRAINER2_READINESS_KEY:readinessKey,
+      NODE_OPTIONS:`--require="${resolve('scripts/trainer2/web-readiness-preload.cjs').replaceAll('\\','/')}"`,
+    }});
     if (linuxJob) {
       linuxServer = ownLinuxGroup(server);
       recordProcessTree({event:'isolated-linux-spawn',pid:server.pid,group:server.pid,

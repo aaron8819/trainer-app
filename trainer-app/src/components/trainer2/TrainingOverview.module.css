@@ -269,3 +269,53 @@
   }
   .budget, .sectionHead { scroll-margin-top: 12px; }
 }
+
+.screen[data-studio] {font:inherit;--ink:var(--pilot-ink);--line:var(--pilot-line);--muted:var(--pilot-muted)}
+.intro,.intro a,.adjust,.day { display:flex;align-items:center;gap:10px }
+.intro {justify-content:space-between;margin-bottom:20px}
+.intro h1 {font-size:40px;letter-spacing:-.05em;font-weight:680;line-height:1.17}
+.intro a {font-size:15px;font-weight:600;min-height:44px;flex-shrink:0}
+.progressPage {max-width:760px;margin:auto}
+.session .workoutPreview {gap:18px}
+.session .workoutPreview > div:first-child {display:block;padding:32px}
+.session .workoutPreview > div:first-child > svg {width:52%;top:0;right:0}
+.session .workoutPreview > div:first-child > h2 {font:680 clamp(42px,5vw,64px)/1.17 system-ui;letter-spacing:-.06em;margin:18px 0 4px;max-width:68%}
+.session .workoutPreview > div:first-child > .support {font-size:15px;margin-top:6px;color:#e1ebdd}
+.day {color:#d4f67b;font-size:12px;font-weight:720;letter-spacing:.09em;text-transform:uppercase}
+.adjust {font-size:14px;font-weight:600;color:#d4f67b;min-height:44px;gap:5px;width:fit-content}
+.adjust svg {width:17px}
+.session .adjust + .previewActions {margin-top:8px}
+.session .previewActions .primary {display:flex;justify-content:center;align-items:center;gap:10px;border-radius:14px;min-height:52px;font-size:16px;font-weight:600}
+.session .previewActions .actionIcon {display:none}
+.screen[data-studio] .session [data-opening] {background:var(--pilot-soft);color:var(--ink);border:1px solid var(--line);overflow-wrap:anywhere}
+.session [data-opening] summary span:first-of-type {flex:1;min-width:0}
+.session [data-opening] summary svg {flex-shrink:0}
+.session .workoutPreview > section {background:var(--pilot-card);padding:20px}
+.session .exerciseCards {gap:0;margin-top:0}
+.session .exerciseCards details {background:transparent;border:0;border-radius:0}
+.session .exerciseCards li+li {border-top:1px solid var(--line)}
+.session .exerciseCards summary {gap:10px;padding:12px 0;min-height:66px}
+.session .exerciseCards details[open] summary {background:var(--pilot-soft)}
+.session .exerciseNumber {background:light-dark(#f0f3ec,#2a4236);color:var(--ink);border-radius:12px;width:38px;height:38px;font-size:13px;font-weight:500}
+.session .exerciseSummary h4 {font-size:16px;font-weight:680;line-height:1.17}
+.session .exerciseSummary span {font-size:13px;color:var(--muted)}
+.session .exerciseHeading h3 {font-size:22px;letter-spacing:-.035em;font-weight:680}
+.session .exerciseHeading button {color:var(--ink)}
+.screen[data-studio] .choices {gap:0;background:var(--pilot-card);padding:8px;border-radius:20px}
+.screen[data-studio] .choices .choice {border:0;background:transparent;color:var(--ink)}
+.screen[data-studio] .choices .active {background:var(--pilot-soft)}
+@media(max-width:799px){
+ .intro {margin-bottom:12px}
+ .intro h1 {font-size:32px}
+ .session .workoutPreview {gap:14px}
+ .session .workoutPreview > div:first-child {padding:22px;border-radius:20px}
+ .session .workoutPreview > div:first-child > h2 {font-size:40px;margin-top:14px}
+ .session .workoutPreview > div:first-child > svg {width:48%;top:12px;right:-2%}
+ .session .workoutPreview > section {padding:16px}
+ .session .exerciseHeading h3 {font-size:20px}
+}
+@media(max-width:360px){
+ .session .workoutPreview > div:first-child > svg {width:42%}
+ .session .workoutPreview > div:first-child > .support {font-size:13px}
+ .intro a {gap:2px;font-size:13px}
+}

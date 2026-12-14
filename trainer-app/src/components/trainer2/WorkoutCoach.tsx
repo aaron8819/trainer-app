@@ -31,12 +31,12 @@ export function WorkoutCoach({ execution, positionId, rack, increment }: { incre
   const bar = goal?.load?.kind === 'externalLoad' && goal.load.convention === 'barbellTotal' && goal.load.unit === 'lb';
   const unbuildable = bar && goal.increment === 'applied' && goal.load && 'value' in goal.load &&
     !platePlan(Number(goal.load.value), rack)?.exact;
-  return <details className="mt-2 rounded-xl bg-[#18342c] px-3 text-white" onToggle={event => {
+  return <details className="mt-2 rounded-xl bg-[#eaf1e2] px-3 text-[#18342c] open:bg-[#18342c] open:text-white" onToggle={event => {
     setData(null);
     setFailed(false);
     setOpen(event.currentTarget.open);
   }}>
-    <summary className="cursor-pointer py-3 text-sm font-semibold">Coach · working sets</summary>
+    <summary className="flex min-h-11 cursor-pointer items-center justify-between text-sm font-semibold"><span>Coach · working sets</span><span aria-hidden="true">Why? ›</span></summary>
     {open && <div className="pb-3 text-sm">
       {failed || (data && !goal) ? <p>Comparison unavailable. Reopen to retry.</p> : !goal ? <p>Checking prior workouts…</p> :
         <>

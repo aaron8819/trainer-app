@@ -2,6 +2,10 @@
 
 The build-time setting `NEXT_PUBLIC_TRAINER_STUDIO=1` enables the integrated experience at the existing authenticated Trainer 2 routes. An absent setting keeps the previous experience. Changing the setting requires a new build. This branch does not alter hosted configuration.
 
+## Active program navigation
+
+Studio uses Today, Train, Progress and Program for an active plan. The existing plan URL accepts `view=train` for workout preview and `view=progress` for the expanded progress report. Opening these views does not start a workout. Personal contains Builder, Settings and program history. The logger keeps load, reps and RIR together. Last time opens the existing history reader on demand. A dash means no comparison has been loaded for that set.
+
 ## What changes
 
 [The parity audit](STUDIO_PARITY.md) records the baseline at 01b2634c. This revision adds the following features.

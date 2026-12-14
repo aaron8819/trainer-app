@@ -125,3 +125,34 @@
   color:#f2f8ef;
 }
 .shell[data-theme="Dark"] .navigation a[aria-current] { background:#d4f67b; color:#18342c; }
+
+.shell[data-studio] {
+  font:16px/1.45 system-ui,sans-serif; letter-spacing:-.015em; font-variant-numeric:tabular-nums;
+  --pilot-soft:light-dark(#eaf1e2,#2a4236); --pilot-line:light-dark(#e1e6de,#33463e);
+  --pilot-muted:light-dark(#5c6c64,#afc2b8); --pilot-ink:light-dark(#18342c,#eaf3e9);
+  --pilot-card:light-dark(#fff,#192721); --pilot-paper:light-dark(#f6f6f0,#0e1714);
+  background:var(--pilot-paper);color:var(--pilot-ink);
+}
+.mast { background:light-dark(#fffefa,#14201b); border-bottom:1px solid var(--pilot-line) }
+.mastInner,.logo,.tabs,.tabs a,.profile summary { display:flex;align-items:center;gap:10px }
+.mastInner { width:min(1070px,92%);margin:auto;height:80px;justify-content:space-between }
+.logo { font-size:24px;letter-spacing:-1.2px;font-weight:780;gap:7px }
+.logo span,.profile span { display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:#18342c;color:#d4f67b }
+.logo svg { transform:rotate(-36deg);stroke-width:2.6 }
+.logo sup { font-size:12px;color:light-dark(#638056,#b5d595);letter-spacing:0 }
+.profile {position:relative;font-size:13px;color:var(--pilot-muted)}
+.profile summary { cursor:pointer;min-height:44px;list-style:none }
+.profile span { background:light-dark(#dfe9d5,#304737);color:var(--pilot-ink);border-radius:50%;font-size:18px }
+.profile div { position:absolute;right:0;top:100%;z-index:40;background:var(--pilot-card);border:1px solid var(--pilot-line);padding:8px;border-radius:16px;box-shadow:0 10px 32px #102c2526 }
+.profile a { display:block;padding:12px;font-weight:600;white-space:nowrap;color:var(--pilot-ink) }
+.tabs a { min-height:44px;justify-content:center;border-radius:12px;font-size:15px;font-weight:600;padding:0 16px;color:var(--pilot-muted) }
+.shell[data-studio] .tabs a[aria-current] {background:var(--pilot-soft);color:light-dark(#244f39,#d4f67b)}
+@media(max-width:799px){
+ .mastInner {width:min(94%,580px);height:60px}
+ .logo {font-size:21px}
+ .logo span,.profile span {width:33px;height:33px}
+ .tabs {position:fixed;left:0;right:0;z-index:30;background:light-dark(#fffefaef,#14201bf5);backdrop-filter:blur(14px);border-top:1px solid var(--pilot-line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:3px}
+ .tabs a {flex:1;flex-direction:column;gap:3px;padding:6px 0;font-size:12px}
+ .shell[data-keyboard] .tabs {display:none}
+ .shell:has(.mast) {padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+}

@@ -1,3 +1,4 @@
+import { StudioIcon } from './StudioIcon';
 import { useState } from 'react';
 import { reflectionSchema, readReflection, setupSchema, readSetup, openingKey, readOpening, validOpening, studioKey } from './studio-preferences';
 import type { WorkoutIntent } from './training-summary';
@@ -67,8 +68,11 @@ function Opening({ position, storageKey }: { position: WorkoutIntent['positions'
 
 export function OpeningLoads({ next, epoch, workout }: { next: NextWorkoutRead; epoch: number; workout: WorkoutIntent }) {
   if (!workout.positions.some(p => p.exercise.kind === 'catalogSnapshot' && p.exercise.loadKind !== 'bodyweight' && p.targets.length)) return null;
-  return <details className="my-3 rounded-xl border p-4">
-    <summary className="cursor-pointer font-semibold">Choose starting weights</summary>
+  return <details data-opening className="rounded-3xl p-5">
+    <summary className="flex cursor-pointer items-start gap-3"><StudioIcon name="spark" />
+      <span><span className="block text-xs font-bold uppercase tracking-wider">{workout.positions[0]?.exercise.name}</span>
+        <strong className="my-1 block text-xl tracking-tight">Choose starting weights</strong>
+        <span className="block text-sm">Review opening loads before your first set.</span></span><StudioIcon name="right" /></summary>
     <p className="my-2 text-sm">Choose a first-set weight here, then confirm it in the logger. Choices stay in this tab and never edit the program.</p>
     {workout.positions.map(p => {
       const key = openingKey(next.accountId, epoch, next.revisionId, next.amendment, p);

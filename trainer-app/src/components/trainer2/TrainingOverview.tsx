@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioIcon } from './StudioIcon';
 import { BlockInsights } from './BlockInsights';
 import { SessionBudget } from './SessionBudget';
 import { studioEnabled } from './studio';
@@ -70,8 +71,8 @@ export function PlannedWorkout({ workout, design = false, hideLoad = false, prog
     </li>)}</ul></section>;
 }
 
-export function TrainingOverview({ epoch, document, next, program = false, selectedId, onSelect, locked = false, preview, advancement }: {
-  epoch?: number; document: DraftDocument; next: NextWorkoutRead; program?: boolean; selectedId?: string; onSelect?: (id: string) => void; locked?: boolean;
+export function TrainingOverview({ studioView, epoch, document, next, program = false, selectedId, onSelect, locked = false, preview, advancement }: {
+  studioView?: 'train' | 'progress'; epoch?: number; document: DraftDocument; next: NextWorkoutRead; program?: boolean; selectedId?: string; onSelect?: (id: string) => void; locked?: boolean;
   preview?: ReactNode; advancement?: ReactNode;
 }) {
   const groups = orderedWorkoutGroups(document);
@@ -90,27 +91,24 @@ export function TrainingOverview({ epoch, document, next, program = false, selec
   const focus = current?.id === selectedId ? current :
     group?.workouts.find(w => w.occurrence.id === selectedId)?.occurrence ?? current;
   const today = studioEnabled && !program;
+  const progressPage = today && studioView === 'progress';
   const previewPanel = <section className={today ? styles.session : styles.card + ' ' + styles.preview}
     aria-label="Workout preview" id={today ? 'studio-session' : undefined} tabIndex={today ? -1 : undefined}>
     {preview}
   </section>;
   return <div className={styles.screen} data-studio={studioEnabled || undefined}>
-    <header className={`${styles.title} ${program ? styles.programTitle : styles.trainingTitle}`}><p className={styles.eyebrow}>{program ? 'Program' : studioEnabled ? 'Trainer 03 / Today' : 'Your training'}</p>
+    {today ? <header className={styles.intro}>
+      <h1>{progressPage ? 'Progress' : studioView === 'train' ? 'Workout preview' : next.lifecycle === 'Completed' ? 'Program complete' : 'Today'}
+        {next.lifecycle !== 'Completed' && !progressPage && <span className="sr-only"> · {focus?.name ?? 'Week review'}</span>}</h1>
+      <Link aria-label="View Program" href={trainingUrl(next.planId) + '&view=program'}>Week {currentIndex + 1} of {groups.length} <StudioIcon name="right" /></Link>
+    </header> : <header className={`${styles.title} ${program ? styles.programTitle : styles.trainingTitle}`}><p className={styles.eyebrow}>{program ? 'Program' : studioEnabled ? 'Trainer 03 / Today' : 'Your training'}</p>
       <h1>{program ? document.name : next.lifecycle === 'Completed' ? 'Program complete' : studioEnabled ? <>Today<span className="sr-only"> · {focus?.name ?? 'Week review'}</span></> : 'Training'}</h1>
       <p className={styles.subtitle}>{program ? 'Your saved prescriptions, week by week.' : document.name}</p>
       <Link className={styles.textLink} href={program ? trainingUrl(next.planId) : `${trainingUrl(next.planId)}&view=program`}>{program ? 'Back to training' : 'View Program'}</Link>
       <Link className={`${styles.textLink} ${styles.historyLink}`} href="/trainer2?view=program">Program history</Link>
-      {today && <div className={styles.shortcuts}>
-        <a href="#studio-week">This week</a>
-        {focus && status(focus) === 'Pending' && focus.positions.some(p => p.targets.length) &&
-          <a href="#studio-time" onClick={event => {
-            const budget = event.currentTarget.ownerDocument.getElementById('studio-time');
-            if (budget) budget.setAttribute('open', '');
-          }}>Short on time?</a>}
-      </div>}
-    </header>
-    <div className={program ? styles.program : styles.layout}>
-      {today && previewPanel}
+    </header>}
+    <div className={progressPage ? styles.progressPage : program ? styles.program : styles.layout}>
+      {today && !progressPage && previewPanel}
       <section className={styles.stack}>
         <section className={`${styles.card} ${styles.hero} ${program ? styles.programHero : ''}`} aria-label="Week progress">
           <div className={styles.row}><div><p className={styles.eyebrow}>{group?.deload ? 'Deload' : group?.stage.name ?? 'Training week'}</p>
@@ -131,9 +129,9 @@ export function TrainingOverview({ epoch, document, next, program = false, selec
             {advancement}
           </>}
         </section>
-        {studioEnabled && !program && focus && status(focus) === 'Pending' &&
+        {today && !progressPage && focus && status(focus) === 'Pending' &&
           <SessionBudget key={focus.id} workout={focus} />}
-        {studioEnabled && <details className={styles.card}>
+        {studioEnabled && <details key={studioView} open={progressPage} className={styles.card}>
           <summary className="cursor-pointer py-2 font-semibold">Block progress</summary>
           <p className={styles.support}>Finished workouts by week. Skips are counted separately.</p>
           {groups.map((week, i) => {
@@ -152,7 +150,7 @@ export function TrainingOverview({ epoch, document, next, program = false, selec
             groups={groups} next={next} weekIndex={weekIndex} />
           <Link className={styles.textLink} href="/trainer2?view=program">Review previous programs</Link>
         </details>}
-        {!program && <><div id={today ? 'studio-week' : undefined} className={styles.sectionHead}><h2>This week</h2><span>Choose a workout</span></div>
+        {!program && !progressPage && <><div id={today ? 'studio-week' : undefined} className={styles.sectionHead}><h2>This week</h2><span>{today ? finished + ' / ' + count + ' complete' : 'Choose a workout'}</span></div>
           <div className={styles.choices}>{group?.workouts.map(({ occurrence: o }, i) => <article key={o.id} data-occurrence-id={o.id}>
             <button type="button" className={`${styles.choice} ${selectedId === o.id ? styles.active : ''}`} aria-pressed={selectedId === o.id}
               aria-label={`Select ${o.name}, workout ${i + 1}, ${status(o)}`} disabled={locked} onClick={event => {

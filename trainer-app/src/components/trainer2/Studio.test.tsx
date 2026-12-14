@@ -126,7 +126,7 @@ it('freezes remaining rest, honors off, and never restarts on an exact replay', 
   const newer = { ...rest!, event: 'other' };
   expect(toggleClock(paused.clock, rest, 51000, newer).rest).toBe(newer);
   render(<WorkoutClock started={new Date(1000).toISOString()} clock={{ ...resumed.clock, pausedAt: 61000 }} onToggle={() => {}} />);
-  expect(screen.getByText('Paused · 0:30')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Resume timers' })).toHaveTextContent('Paused · 0:30');
   expect(recordRest(resumed.rest, row, true, 53000)).toBe(resumed.rest);
   expect(recordRest(null, row, true, 1000, 0)?.deadline).toBe(1000);
 });

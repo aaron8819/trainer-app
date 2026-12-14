@@ -21,7 +21,7 @@ import { Instructions } from './Instructions';
 import { useTrainer2Destination } from './Trainer2Shell';
 
 type WriteCommand = DraftCommand | ActivatePlanCommand | InstructionCommand;
-type Props = { fromPlan?: string; accountId: string; ownershipEpoch: number; initialPlanId?: string; view?: 'program'; hostedTrial?: boolean; production?: boolean };
+type Props = { fromPlan?: string; accountId: string; ownershipEpoch: number; initialPlanId?: string; view?: 'program' | 'progress' | 'train'; hostedTrial?: boolean; production?: boolean };
 export function DraftWorkbench(props: Props) { return <Workbench key={`${props.accountId}:${props.initialPlanId ?? ''}:${props.fromPlan ?? ''}`} {...props} />; }
 type Loaded = SavedPlanResponse;
 function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', view, hostedTrial = false, production = false }: Props) {
@@ -232,7 +232,7 @@ function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', vi
     <DraftReview intent={form} /><a className={control} href="/trainer2/dev/drafts?view=builder">Create a new draft</a>
   </div></main>;
   if (active && loaded && form) return <TrainingHomeFrame>
-    <Workout key={accountId + ':' + loaded.planId} accountId={accountId} ownershipEpoch={ownershipEpoch} planId={loaded.planId} document={form} program={view === 'program'} />
+    <Workout key={accountId + ':' + loaded.planId} accountId={accountId} ownershipEpoch={ownershipEpoch} planId={loaded.planId} document={form} studioView={view === 'program' ? undefined : view} program={view === 'program'} />
   </TrainingHomeFrame>;
   if (initialPlanId && !loaded && !uncertain && !conflict) return <TrainingHomeFrame>
     <TrainingHomeLoading program={view === 'program'} error={loadFailed ? message : undefined}

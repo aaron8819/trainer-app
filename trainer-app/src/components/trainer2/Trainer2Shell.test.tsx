@@ -53,6 +53,13 @@ describe('Trainer2 shell destinations', () => {
     await waitFor(() => expect(screen.getByRole('link', { name: trainingLabel }).getAttribute('href')).toContain('active-plan'));
     expect(screen.getByRole('link', { name: 'Builder' }).getAttribute('href')).toBe('/trainer2/dev/drafts?view=builder&planId=draft-a');
   });
+  it.runIf(trainingLabel === 'Today')('links all four pilot tabs to the active program', async () => {
+    route.pathname = '/trainer2/dev/drafts'; route.query = 'planId=plan-a&view=progress';
+    render(<Trainer2Shell><Owner id="plan-a" /></Trainer2Shell>);
+    expect((await screen.findByRole('link', { name: 'Progress' })).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Train' })).toHaveAttribute('href', '/trainer2/dev/drafts?planId=plan-a&view=train');
+    expect(screen.getByRole('navigation').textContent).toBe('TodayTrainProgressProgram');
+  });
   it('keeps device access and sign-in minimal', () => {
     route.pathname = '/trainer2/auth';
     render(<Trainer2Shell><p>Device access</p></Trainer2Shell>);

@@ -1,4 +1,6 @@
 'use client';
+import { StudioIcon } from './StudioIcon';
+import { trainingUrl } from './training-summary';
 import { defaultRack } from './plate-math';
 import { WorkoutClock, readClock, runningClock, toggleClock } from './WorkoutClock';
 import { ExercisePreferences } from './StudioPreferences';
@@ -236,12 +238,16 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     else groups.push({ id: owned.id, role, positions: [owned] });
   }
   return <>
-    {studioEnabled && <WorkoutClock started={execution.initial.startedAt} clock={clock} onToggle={() => {
+    {studioEnabled && <div className={styles.sessionBar}>
+      <a href={trainingUrl(execution.initial.planId)} aria-label="Back to training"><StudioIcon name="back" />{execution.initial.occurrence.name}</a>
+      <WorkoutClock started={execution.initial.startedAt} clock={clock} onToggle={() => {
       let latest = rest;
       try { latest = readRest(localStorage.getItem(timerKey)); } catch { /* Local timing is optional. */ }
       const next = toggleClock(clock, rest, Date.now(), latest);
       updateTimers(next.clock, next.rest);
-    }} />}
+    }} />
+      <a className={styles.finishLink} href={'#' + finishFormId(execution.executionId)}>Finish</a>
+    </div>}
     <WorkoutWarmup text={execution.initial.occurrence.warmup} />
     <div ref={timer} className={styles.timerSlot}>{!clock.pausedAt && <RestBar storageKey={timerKey} state={rest} onChange={setRest} />}</div>
     <section ref={panel} aria-label="Active set" style={{ overflowAnchor: 'none' }} className={styles.card}>
@@ -259,6 +265,24 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
           !execution.additions?.some(a => a.content.target.id === active.id) &&
           <WorkoutCoach rack={rack} increment={setup?.increment} key={[setupVersion, execution.executionId, active.positionId, currentAssignment(execution, active.positionId).version].join(':')}
             execution={execution} positionId={active.positionId} />}
+        {studioEnabled && <div className={styles.setTable}>
+          <div><span>Set</span><button type="button" aria-label="Show last workout" onClick={() => historyTrigger.current?.click()}>Last time</button><span>Today / aim</span><span>RIR</span></div>
+          {sets.filter(row => row.positionId === active.positionId).map(row => {
+            const result = execution.results.find(r => r.targetId === row.id)?.result;
+            const previous = historyData?.positionId === row.positionId && historyData.executionId === execution.executionId ? historySessions[0]?.sets.find(r => r.number === row.number)?.result : undefined;
+            const format = (r: typeof result) => {
+              const m = r?.measurement;
+              return r?.reps ? (m && 'value' in m ? displayPounds(m.value, m.unit) + ' lb × ' : '') + r.reps.value : '—';
+            };
+            const skipped = execution.skips?.some(k => k.targetId === row.id);
+            return <button key={row.id} type="button" aria-label={'Select set ' + row.number} disabled={locked || swapActive}
+              aria-current={row.id === selected ? 'step' : undefined} onClick={() => select(row.id, true)}>
+              <span>{row.number}</span><span>{format(previous)}</span>
+              <strong>{result ? format(result) : skipped ? 'Skipped' : row.target.reps.min + '–' + row.target.reps.max}</strong>
+              <span>{(result ? result.rir : skipped ? null : row.target.rir) ?? '—'}</span>
+            </button>;
+          })}
+        </div>}
         {setup?.cue && <p className="my-2 break-words rounded-lg bg-green-50 p-2 text-green-950">{setup.cue}</p>}
         <dialog ref={historyDialog} onCancel={() => setHistoryOpen(false)} aria-label="Exercise history" className={styles.historyDialog}>
           <div className={styles.sheetHead}><h2>History</h2><button type="button" onClick={() => setHistoryOpen(false)}>Close history</button></div>
@@ -298,7 +322,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
         locked={locked || swapActive} onInputState={onInputState} refresh={refresh} onRecorded={recorded} onSubmission={() => onSubmission(s.id)} />)}
       {preferenceKey && <ExercisePreferences key={preferenceKey} storageKey={preferenceKey} onSave={() => refreshSetup(v => v + 1)} />}
       <div className={styles.secondary}><div ref={setOptionsMount} className={styles.optionsSlot} />      {executionPositions(execution).map(p => <span key={p.id} hidden={active?.positionId !== p.id}><SwapExercise execution={execution} positionId={p.id} ownershipEpoch={ownershipEpoch} locked={locked || additionActive}
-        refresh={refreshExecution} onLock={lockCallbacks.current[p.id]} onChanged={() => { setInputEpoch(e => e+1); setHistoryOpen(false); setTimeout(reveal, 0); }} /></span>)}
+        refresh={refreshExecution} onLock={lockCallbacks.current[p.id]} onChanged={() => { setHistoryData(null); setInputEpoch(e => e+1); setHistoryOpen(false); setTimeout(reveal, 0); }} /></span>)}
 {active && <button ref={historyTrigger} type="button" aria-haspopup="dialog" aria-expanded={historyOpen} className="min-h-11 min-w-20 shrink-0 rounded-full border border-slate-200 px-3 text-xs font-semibold" onClick={() => setHistoryOpen(v => !v)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="12" width="4" height="9" rx="1" /><rect x="10" y="3" width="4" height="18" rx="1" /><rect x="17" y="8" width="4" height="13" rx="1" /></svg>History</button>}</div>
     </section>
     <section aria-label="Exercise queue" className={styles.queue}><div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h3 className="font-semibold">Exercise queue</h3><span className="text-xs tabular-nums text-slate-500">{count} logged · {skippedCount} skipped · {sets.length - count - skippedCount} remaining</span></div>

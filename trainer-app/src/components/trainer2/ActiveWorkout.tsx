@@ -1,4 +1,6 @@
 'use client';
+import { historyTrend } from '@/lib/engine/trainer2/history-trend';
+import { studioEnabled } from './studio';
 import { exerciseTitle } from './exercise-title';
 import { WorkoutWarmup } from './WorkoutWarmup';
 import { EquipmentResistance } from './EquipmentSetup';
@@ -127,6 +129,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
   }, [historyOpen, historyPositionId, execution.executionId]);
   const historySessions = historyData?.sessions ?? [];
+  const trend = studioEnabled ? historyTrend(historySessions) : null;
   function loadOlderHistory() {
     if (!historyData?.nextCursor || !historyPositionId || loadingOlder) return;
     const cursor = historyData.nextCursor, controller = new AbortController();
@@ -176,6 +179,11 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
           <div className={styles.sheetBody}>
           {historyError ? <p role="alert">History could not be loaded. Close and reopen to retry.</p> : !historyData ? <p role="status">Loading history...</p> : <>{active && <EquipmentResistance exercise={active.position.exercise} />}
             <p className="mb-2 text-xs text-slate-600">Select sessions to compare. Latest saved results shown.</p>
+            {trend && <section className="my-3 rounded-xl bg-green-50 p-4 text-green-950" aria-label="First set trend">
+              <p className="text-sm">First set · same load · {trend.rows.length} workouts, oldest first</p>
+              <strong>{trend.label}</strong> · {trend.detail}
+              <p>{trend.rows.map(row => row.reps + ' reps at ' + row.rir + ' RIR').join(' → ')}</p>
+            </section>}
             {!historySessions.length && <p>No comparable results found in the workouts checked.</p>}
             {historySessions.map((prior, sessionIndex) => {
               const historyMeanings = [...new Set(prior.sets.flatMap(r => { const m = r.result.measurement; return m && 'value' in m ? [loadLabel(m).split(' lb ')[1]] : []; }))];

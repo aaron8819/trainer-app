@@ -1,4 +1,5 @@
 "use client";
+import { studioEnabled } from './studio';
 import { useEffect, useRef, useState } from 'react';
 import { draftDocument, createDraftCommand, editDraftCommand, type DraftDocument, type DraftCommand } from '@/lib/trainer2-contracts/draft';
 import { createHypertrophyPlan, repairBuilderMetadata } from '@/lib/engine/trainer2/plan-builder';
@@ -221,7 +222,7 @@ function Workbench({ accountId, ownershipEpoch, initialPlanId = '', view, hosted
       onRetry={() => void reload()} />
   </TrainingHomeFrame>;
   if (templateOpen && form) return <main className={styles.shell}><div className={styles.content}>
-    <header className={styles.header}><p className="text-2xl font-bold">Trainer²</p><h1>Build a plan</h1><p className={styles.muted}>Start with a complete template. Customize what you need.</p></header>
+    <header className={styles.header}><p className="text-2xl font-bold">{studioEnabled ? 'Trainer 03' : 'Trainer²'}</p><h1>Build a plan</h1><p className={styles.muted}>Start with a complete template. Customize what you need.</p></header>
     <section className={styles.template}><p className={styles.muted}>STRENGTH & HYPERTROPHY</p><h2>Five-week hypertrophy</h2><p>Four workouts per week. Four accumulation weeks, then a deload.</p>
       <div className={styles.art} aria-hidden="true">{[60,72,86,100,40].map((height,i) => <span key={i} style={{ height: height + '%', background: i === 4 ? '#83946c' : undefined }} />)}</div>
       <p>Lower A · Upper A · Lower B · Upper B</p><p className={styles.muted}>Weekly RIR 3 / 3 / 2 / 1 / 4. Deload working sets are halved, rounded up. Starting loads are unspecified.</p>

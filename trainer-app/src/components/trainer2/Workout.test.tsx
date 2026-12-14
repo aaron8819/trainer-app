@@ -166,7 +166,7 @@ it('shows program position and mixed effort without treating skipped work as per
   render(<TrainingOverview document={document} next={read} />);
   expect(screen.getByRole('heading', { name: 'Week 2 of 5' })).toBeVisible();
   expect(screen.getByText(/Target 0–3 RIR/)).toBeVisible();
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+  expect(screen.getByRole('progressbar', { name: 'Resolved workout progress' })).toHaveAttribute('aria-valuenow', '0');
   expect(screen.getAllByRole('article')).toHaveLength(4);
   expect(screen.getByRole('link', { name: 'View Program' })).toHaveAttribute('href', expect.stringContaining('view=program'));
 });
@@ -587,7 +587,7 @@ it('keeps program browsing read-only and session status visible before expansion
     })),
   };
   render(<TrainingOverview document={document} next={read} program onSelect={onSelect} />);
-  expect(screen.getByRole('heading', { name: 'One clear plan.' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? /^Week \d+ of \d+$/ : 'One clear plan.' })).toBeVisible();
   expect(screen.getByText('Finished', { exact: true })).toBeVisible();
   expect(screen.getByText('Skipped', { exact: true })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: /^Week 2/ }));

@@ -1,0 +1,24 @@
+ .plateGuide .barArt{background:radial-gradient(ellipse at top right,#41604f,#102c25 85%);border-radius:18px;padding:14px 0;color:white;text-align:center}
+ .barArt label{color:var(--lime);margin:0}
+ .sleeve{display:flex;align-items:center;position:relative;height:128px;isolation:isolate;padding-left:9%;gap:2px}
+ .sleeve i{background:linear-gradient(#4f635c,#e8eee2 22%,#8d9e98 50%,#42514c 85%,#93a39c)}
+ .steel{position:absolute;left:0;right:6%;height:17px;z-index:-1;border-radius:0 4px 4px 0}
+ .collar{width:5%;height:40px;border-radius:4px;box-shadow:0 2px 4px #0005}
+ .sleeve>div{width:11%;display:flex;flex-direction:column;justify-content:center;align-items:center;color:#102c25;font-size:13px;box-shadow:inset 3px 0 #ffffff55,inset -3px -4px #0002,0 6px 10px #0004;border-radius:6px}
+ .plateFields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+ .plateFields input,.plateFields select{height:48px;margin:6px 0}
+ .plateList,.plateList div,.rack,.nearby{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+ .plateList{margin:12px 0 0;gap:14px;font-size:14px;font-weight:600}
+ .plateList i{width:10px;height:16px;border-radius:3px}
+ .rack{display:grid;grid-template-columns:repeat(4,1fr);margin:8px 0}
+ .rack button:last-child{grid-column:span 2}
+ .rack button,.nearby button{flex:1;min-width:46px;background:var(--soft);color:var(--ink);font-size:14px}
+ .rack button[aria-pressed=true],.nearby button{background:var(--action);color:var(--on-action)}
+ .nearby{margin-top:8px}
+ .nearby p{margin:0}
+.plateGuide { --soft:#eaf1e2; --ink:#18342c; --action:#18342c; --on-action:white; --lime:#d4f67b; padding:10px; background:white; border-radius:14px; }
+.plateGuide button { min-height:44px; border-radius:10px; padding:6px; }
+.plateFields input,.plateFields select { width:100%; min-width:0; padding:6px; border:1px solid #bacabb; border-radius:8px; }
+.plateFields label { min-width:0; }
+.plateGuide .primary { width:100%; background:var(--lime);color:var(--ink);font-weight:700;margin-top:10px }
+.plateGuide .primary:disabled { opacity:.5 }

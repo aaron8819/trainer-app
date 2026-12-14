@@ -1,5 +1,7 @@
 'use client';
 
+import { studioEnabled } from './studio';
+import { SessionReview } from './SessionReview';
 import { PendingExerciseAmendment } from './PendingExerciseAmendment';
 import { exerciseTitle } from './exercise-title';
 import { WorkoutWarmup } from './WorkoutWarmup';
@@ -178,7 +180,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
   return <div className="space-y-4">{next && !executionId && <PendingExerciseAmendment key={`amendment:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch} onLock={setAmendmentLocked} refresh={async () => { const result = await load(); if (!result || !("occurrences" in result)) throw new Error("Read failed"); return result; }} />}{finishedMessage && <p role="status" className="rounded-xl bg-teal-100 p-4 text-teal-950">Workout finished. <a className="underline" href={url(finishedMessage)}>View saved results</a></p>}{message && (!document || !next || executionId || program) && <p role="status">{message}</p>}
     {pending && (!document || !next || executionId || program) && <button className={control} disabled={busy} onClick={() => void submit(pending)}>Check again</button>}
     {failed && !pending && (!document || !next || executionId || program) && <button className={control} onClick={() => void load()}>Reload workout</button>}
-    {execution && <section className={logger.screen}><h2 className="text-xl font-semibold">{execution.lifecycle === 'Discarded' ? 'Workout attempt discarded' : execution.lifecycle === 'Finished' ? 'Workout finished' : execution.initial.occurrence.name}</h2>
+    {execution && <section className={logger.screen} data-studio={studioEnabled || undefined}><h2 className="text-xl font-semibold">{execution.lifecycle === 'Discarded' ? 'Workout attempt discarded' : execution.lifecycle === 'Finished' ? 'Workout finished' : execution.initial.occurrence.name}</h2>
       <p className="text-slate-600">{execution.lifecycle === 'Discarded' ? 'This attempt was discarded. Its original start and prescription are retained. Discarding this attempt did not complete or skip the scheduled workout.' : execution.lifecycle === 'Finished' ? 'Latest saved results appear below. Corrections preserve completion and the original targets. Result history shows what was acknowledged at finish.' : ''}</p>
       {execution.discard && <p>Started {execution.initial.startedAt}. Discarded {execution.discard.discardedAt}.</p>}
       {execution.finish && <p className="text-sm text-slate-600">
@@ -186,6 +188,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
         {' '}Finished <LocalDateTime value={execution.finish.finishedAt} />.
         {' '}Later correction times appear in result history.
       </p>}
+      {studioEnabled && execution.lifecycle === 'Finished' && <SessionReview execution={execution} />}
       {execution.lifecycle === 'Finished' && <ExerciseSwapHistory execution={execution} />}
       {execution.lifecycle === 'Finished' && execution.initial.occurrence.positions.map(p => { const changed = effectiveOccurrence(execution).positions.find(e => e.id === p.id)!; return execution.swaps?.some(s => s.positionId === executionPositions(execution).find(o => o.sourcePositionId === p.id)?.id) ? <p key={p.id}>{exerciseTitle(changed.exercise)} · originally {exerciseTitle(p.exercise)}</p> : null; })}<p className="font-medium text-teal-800">{execution.initial.stage.name} · {effortSummary(effectiveOccurrence(execution))}</p><a className="inline-block min-h-11 py-2 text-sm text-teal-800 underline" href={trainingUrl(execution.initial.planId)}>Back to training</a>
 

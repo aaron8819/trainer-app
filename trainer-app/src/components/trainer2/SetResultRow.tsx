@@ -1,4 +1,7 @@
 'use client';
+import { PlateGuide } from './PlateGuide';
+import { defaultRack } from './plate-math';
+import { studioEnabled } from './studio';
 import { skipSetCommand, skipSetResponse, type SkipSetCommand, type SetSkip } from '@/lib/trainer2-contracts/skip-set';
 import { assignmentBinding, type AssignmentBinding } from '@/lib/trainer2-contracts/exercise-swap';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
@@ -68,6 +71,7 @@ export function SetResultRow({ optionsMount, sessionAdded = false, assignment, a
   retainedOnly?: boolean; historical?: boolean; history?: SavedSetResult[]; finishVersion?: number; readOnly?: boolean; locked?: boolean; onInputState?: (targetId: string, blocked: boolean) => void;
   saved?: SavedSetResult; refresh: () => Promise<SavedSetResult[]>;
 }) {
+  const [platesOpen, setPlatesOpen] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null), [ready, setReady] = useState(false);
@@ -333,7 +337,13 @@ export function SetResultRow({ optionsMount, sessionAdded = false, assignment, a
         </div></div>
         {!['unspecified', 'bodyweight'].includes(f.kind) ? <div>
           <p className={fieldLabel}>{f.kind === 'externalLoad' ? f.convention === 'machineAddedPlatesTotal' ? 'Total plates added (lb) · excludes starting resistance' : f.convention === 'machinePlatesPerArm' ? 'Plates added per arm (lb)' : f.convention === 'smithPlatesTotal' ? 'Total plates added (lb) · excludes Smith bar' : f.convention === 'barbellTotal' ? 'Barbell total (lb)' : f.convention === 'perImplement' ? exercise?.kind === 'catalogSnapshot' && exercise.equipment.some(e => /dumbbell/i.test(e)) ? 'Per dumbbell (lb)' : 'Per implement (lb)' : 'Machine weight (lb)' : f.kind === 'addedLoad' ? 'Added load (lb)' : 'Assistance (lb) · more lbs = easier'}{f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <span className={styles.fieldHint}>Include the bar</span>}</p><div className={styles.valueControl}><button type="button" className={stepControl} aria-label="Decrease load by 1 lb" onClick={() => adjust('load', -1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12" /></svg></button><div className={styles.valueReadout}><input className={fieldControl} aria-label={`Set ${number} Actual load`} aria-describedby={`${targetId}-load-unit${suggestedLoad !== null ? ` ${hintId}` : ''}`} inputMode="decimal" value={f.load} onFocus={e => e.currentTarget.select()} onChange={e => change('load', e.target.value)} /><span id={`${targetId}-load-unit`}>lb</span></div><button type="button" className={stepControl} aria-label="Increase load by 1 lb" onClick={() => adjust('load', 1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12M12 6v12" /></svg></button></div>
-{suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Suggested starting load: <strong>{suggestedLoad} lb</strong> <span>· Last time</span></p>}
+{studioEnabled && f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <>
+            <button type="button" className="min-h-11 underline" aria-expanded={platesOpen}
+              onClick={() => setPlatesOpen(!platesOpen)}>Plate guide</button>
+            {platesOpen && <PlateGuide weight={f.load} rack={defaultRack}
+              onApply={total => { change('load', String(total)); setPlatesOpen(false); }} />}
+          </>}
+          {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Suggested starting load: <strong>{suggestedLoad} lb</strong> <span>· Last time</span></p>}
 <div className={styles.increments}>{[-10, -5, 5, 10].map(delta => <button type="button" key={delta} className={stepControl} aria-label={(delta < 0 ? 'Decrease' : 'Increase') + ' load by ' + Math.abs(delta) + ' lb'} onClick={() => adjust('load', delta)}>{delta < 0 ? '−' : '+'}{Math.abs(delta)}</button>)}</div><button className="min-h-11 px-1 text-sm underline" type="button" onClick={() => change('load', '')}>Clear weight</button>
 
 

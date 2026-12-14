@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Trainer2Shell, useTrainer2Destination } from './Trainer2Shell';
 
+const trainingLabel = process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? 'Today' : 'Training';
 const route = vi.hoisted(() => ({ pathname: '/trainer2', query: '' }));
 vi.mock('next/navigation', () => ({ usePathname: () => route.pathname, useSearchParams: () => new URLSearchParams(route.query) }));
 vi.mock('@/lib/ui/use-visual-viewport-metrics', () => ({ useVisualViewportMetrics: () => ({ keyboardOpen: false, bottomOffset: 0 }) }));
@@ -29,8 +30,8 @@ describe('Trainer2 shell destinations', () => {
   it('keeps empty Training and Program links within Trainer2 without a plan identity', () => {
     render(<Trainer2Shell><p>Empty account</p></Trainer2Shell>);
     expect(screen.getByRole('link', { name: 'Program' }).getAttribute('href')).toBe('/trainer2?view=program');
-    expect(screen.getByRole('link', { name: 'Training' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getAllByRole('link').map(link => link.textContent)).toEqual(['Training', 'Program', 'Builder', 'Settings']);
+    expect(screen.getByRole('link', { name: trainingLabel }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getAllByRole('link').map(link => link.textContent)).toEqual([trainingLabel, 'Program', 'Builder', 'Settings']);
     for (const link of screen.getAllByRole('link')) {
       expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
       expect(link.querySelector('svg')).toHaveAttribute('focusable', 'false');
@@ -49,7 +50,7 @@ describe('Trainer2 shell destinations', () => {
     await waitFor(() => expect(screen.getByRole('link', { name: 'Builder' }).getAttribute('aria-current')).toBe('page'));
     route.pathname = '/trainer2/dev/executions/execution-a'; route.query = '';
     view.rerender(<Trainer2Shell><Owner id="active-plan" /></Trainer2Shell>);
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Training' }).getAttribute('href')).toContain('active-plan'));
+    await waitFor(() => expect(screen.getByRole('link', { name: trainingLabel }).getAttribute('href')).toContain('active-plan'));
     expect(screen.getByRole('link', { name: 'Builder' }).getAttribute('href')).toBe('/trainer2/dev/drafts?view=builder&planId=draft-a');
   });
   it('keeps device access and sign-in minimal', () => {

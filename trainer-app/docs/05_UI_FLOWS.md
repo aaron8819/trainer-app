@@ -1,3 +1,5 @@
+[Trainer 3 integrated preview and cutover checks](architecture/trainer2/STUDIO_UPGRADE.md) covers Today, planned time, barbell loading and progress review.
+
 Trainer2 real-owner access: [supported transition, empty Training home, epoch/session guarantees, disposable qualification and hosted execution/recovery procedure](architecture/trainer2/REAL_OWNER_EXECUTION.md).
 
 Trainer2 bounded program variants and exact prescribed-load prefill: [definition provenance, recording conventions and recovery](architecture/trainer2/PROGRAM_SUPPORT.md).

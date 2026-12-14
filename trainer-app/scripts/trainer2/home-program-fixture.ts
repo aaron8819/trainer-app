@@ -124,7 +124,7 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     const webPort=await new Promise<number>((res,rej)=>{const probe=createServer();probe.once('error',rej);probe.listen(0,'127.0.0.1',()=>{const a=probe.address();assert(a&&typeof a!=='string');probe.close(e=>e?rej(e):res(a.port));});});
     base=`http://127.0.0.1:${webPort}`;home=emptyAccount ? `${base}/trainer2` : `${base}/trainer2/dev/drafts?planId=${planId}`;
     const readinessKey=randomBytes(32).toString('hex');
-    server=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'dev','--webpack','--hostname','127.0.0.1','--port',String(webPort)],{detached:linuxJob,windowsHide:true,stdio:'pipe',env:{...authWebPlatformEnvironment(process.env),NODE_ENV:'development',TRAINER2_LOCAL_DRAFTS:'enabled',TRAINER2_OWNER_USER_ID:accountId,TRAINER2_APP_ORIGIN:base,TRAINER2_IDENTITY_CONNECTION_STRING:url('trainer2_identity_runtime'),TRAINER2_READ_CONNECTION_STRING:url('trainer2_draft_reader'),TRAINER2_WRITE_CONNECTION_STRING:url('trainer2_draft_runtime'),TRAINER2_READINESS_KEY:readinessKey,NODE_OPTIONS:`--require="${resolve('scripts/trainer2/web-readiness-preload.cjs').replaceAll('\\','/')}"`}});
+    server=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'dev','--webpack','--hostname','127.0.0.1','--port',String(webPort)],{detached:linuxJob,windowsHide:true,stdio:'pipe',env:{...authWebPlatformEnvironment(process.env),NODE_ENV:'development',NEXT_PUBLIC_TRAINER_STUDIO:process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? '1' : '0',TRAINER2_LOCAL_DRAFTS:'enabled',TRAINER2_OWNER_USER_ID:accountId,TRAINER2_APP_ORIGIN:base,TRAINER2_IDENTITY_CONNECTION_STRING:url('trainer2_identity_runtime'),TRAINER2_READ_CONNECTION_STRING:url('trainer2_draft_reader'),TRAINER2_WRITE_CONNECTION_STRING:url('trainer2_draft_runtime'),TRAINER2_READINESS_KEY:readinessKey,NODE_OPTIONS:`--require="${resolve('scripts/trainer2/web-readiness-preload.cjs').replaceAll('\\','/')}"`}});
     if (linuxJob) {
       linuxServer = ownLinuxGroup(server);
       recordProcessTree({event:'isolated-linux-spawn',pid:server.pid,group:server.pid,
@@ -165,6 +165,7 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     const context=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce'});
     await context.addCookies([{name:'__Host-trainer2-session',value:`${sessionId}.${secret}`,domain:'127.0.0.1',path:'/',httpOnly:true,secure:true,sameSite:'Strict'}]);
     const page=await context.newPage(), errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(30_000);
+    if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1') page.setDefaultNavigationTimeout(120_000);
     if (loggerJourney) {
       try { await loggerJourney({ page, base, home, artifact, accountId, planId, executionId: open?.executionId ?? '', pass, admin: admin!, db: db!, reader: reader!, principal }); }
       catch (error) { await page.screenshot({ path: resolve(artifact, 'failed-page.png'), fullPage: true }).catch(() => {}); writeFileSync(resolve(artifact, 'failed-dom.txt'), await page.locator('body').innerText().catch(() => 'Unavailable')); throw error; }
@@ -215,7 +216,7 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     for(let week=2;week<4;week++){for(let i=week*4;i<week*4+4;i++)await skip(i);await advance();}
     for(let i=16;i<20;i++)await skip(i);await page.goto(home);await expect(page.getByRole('button',{name:'Complete program',exact:true})).toBeEnabled();await page.screenshot({path:resolve(artifact,'final-week-320.png'),fullPage:true});
     await page.getByRole('button',{name:'Complete program',exact:true}).click();await expect(page.getByRole('heading',{name:'Program complete',exact:true})).toBeVisible();pass('Final week requires explicit completion and retains saved review');
-    await page.route('**/api/trainer2/plans/*/next',route=>route.fulfill({status:503,contentType:'application/json',body:'{"error":"fixture"}'}));await page.reload();await expect(page.getByRole('button',{name:'Reload workout',exact:true})).toBeVisible();await page.screenshot({path:resolve(artifact,'error-320.png'),fullPage:true});await page.unroute('**/api/trainer2/plans/*/next');await page.getByRole('button',{name:'Reload workout',exact:true}).click();await expect(page.getByRole('heading',{name:'Program complete',exact:true})).toBeVisible();pass('Error is recoverable without generating a new action');
+    await page.route('**/api/trainer2/plans/*/next',route=>route.fulfill({status:503,contentType:'application/json',body:'{"error":"fixture"}'}));await page.reload();await expect(page.getByRole('button',{name:'Try again',exact:true})).toBeVisible();await page.screenshot({path:resolve(artifact,'error-320.png'),fullPage:true});await page.unroute('**/api/trainer2/plans/*/next');await page.getByRole('button',{name:'Try again',exact:true}).click();await expect(page.getByRole('heading',{name:'Program complete',exact:true})).toBeVisible();pass('Error is recoverable without generating a new action');
     }else{
       // Resolve setup through the released owner; the core journey has separate evidence.
       for(let week=0;week<5;week++){for(let i=week===0?2:week*4;i<week*4+4;i++)await skip(i);await advance();}
@@ -242,8 +243,10 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
         if(!(error instanceof Error&&error.message.includes('Route is already handled')))errors.push(String(error));
       }
     });
+    const loadingRead = page.waitForRequest(`${base}/api/trainer2/plans/${longId}/next`);
     await page.goto(`${base}/trainer2/dev/drafts?planId=${longId}`,{waitUntil:'domcontentloaded'});
-    await expect(page.getByText('Loading workout…', {exact:true})).toBeVisible();await page.screenshot({path:resolve(artifact,'loading-320.png'),fullPage:true});releaseRead();await page.unrouteAll({behavior:'wait'});
+    await loadingRead;
+    await expect(page.getByText('Getting your training ready…', {exact:true})).toBeVisible();await page.screenshot({path:resolve(artifact,'loading-320.png'),fullPage:true});releaseRead();await page.unrouteAll({behavior:'wait'});
     await expect(page.getByRole('button',{name:'Start workout',exact:true})).toBeEnabled();
     for(const width of [390,320]){await page.setViewportSize({width,height:844});await expect(page.getByRole('heading',{name:longName,exact:true})).toBeVisible();
       await expect(page.locator('[data-workout-preview]').getByText(/8–12 reps per side.*0 RIR/)).toBeVisible();
@@ -266,7 +269,7 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     // Always release an intercepted read, including when a loading assertion fails.
     releaseRead();
     cleanup.push(...await cleanupSteps([
-      {name:'browser connection', run:()=>browser?.close()},
+      {name:'browser connection', timeoutMs:browserServer ? 10_000 : 90_000, run:()=>browser?.close()},
       {name:'browser',timeoutMs:35_000,run:async()=>{
         if (browserServer && browserOwnership) {browserShutdown=await shutdownOwnedBrowser(browserServer, browserOwnership, recordBrowserTree, { timeoutMs: 30_000 });recordBrowserTree({event:'browser-shutdown',...browserShutdown});}
         else if (linuxJob && browserServer) await bounded(browserServer.close(), 10_000);

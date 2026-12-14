@@ -207,3 +207,13 @@
 
 .startingLoadHint { margin: 6px 0; color: #596159; font-size: 14px; line-height: 1.4; }
 .startingLoadHint strong { color: #171a18; font-weight: 650; }
+
+.screen[data-studio] { --ink:#18342c; --muted:#52665b; --line:#dae4da; color:var(--ink); }
+.screen[data-studio]::before { background:#f6f6f0; }
+.screen[data-studio] .card { border-color:var(--line); border-radius:22px; }
+.screen[data-studio] .target { background:#eaf1e2; color:#18342c; padding:12px; border-radius:12px; }
+.screen[data-studio] .actions > :first-child,
+.screen[data-studio] .rir button[aria-pressed="true"] { background:#18342c; color:white; }
+.screen[data-studio] .valueControl .step,
+.screen[data-studio] .increments .step { background:#eaf1e2; color:#18342c; }
+.screen[data-studio] .queueSets > button[aria-pressed="true"] { background:#d4f67b; color:#18342c; }

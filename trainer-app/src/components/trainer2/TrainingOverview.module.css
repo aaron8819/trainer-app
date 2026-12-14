@@ -184,3 +184,10 @@
 .programExercises details[open] .chevron { transform: rotate(90deg); }
 
 .trainingTitle .historyLink { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+
+.screen[data-studio] { --ink:#18342c; --muted:#52665b; --line:#dae4da; }
+.screen[data-studio] .hero { background:linear-gradient(115deg,#18342c,#285543); color:white; border:none; border-radius:22px; }
+.screen[data-studio] .hero :is(.eyebrow,.support) { color:#eaf1e2; }
+.screen[data-studio] .hero :is(.primary,.selected,.progress span) { background:#d4f67b; color:#18342c; }
+.screen[data-studio] .hero .tag { background:#eaf1e2; color:#18342c; }
+.screen[data-studio] .active { background:#eaf1e2; border-color:#336451; }

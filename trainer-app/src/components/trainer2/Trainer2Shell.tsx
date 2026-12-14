@@ -1,5 +1,6 @@
 'use client';
 
+import { studioEnabled } from './studio';
 import Link from 'next/link';
 import { createContext, Suspense, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -23,7 +24,7 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
     builderId: value.builder ? value.planId : previous.builderId === value.planId ? undefined : previous.builderId })), []);
   const auth = pathname === '/trainer2/auth' || pathname?.startsWith('/trainer2/auth/');
   const logging = destination.logging && /^\/trainer2\/dev\/executions\/[^/]+$/.test(pathname ?? '');
-  return <div className={styles.shell} data-trainer2-shell data-auth={auth || undefined}
+  return <div className={styles.shell} data-trainer2-shell data-studio={studioEnabled || undefined} data-auth={auth || undefined}
     data-logging={logging || undefined} data-keyboard={keyboardOpen || undefined}>
     <DestinationContext.Provider value={report}>
       {!auth && !logging && <Suspense><Trainer2Navigation pathname={pathname} destination={destination} bottomOffset={bottomOffset} /></Suspense>}
@@ -42,10 +43,10 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
   const items = [{ label: 'Training', href: training }, { label: 'Program', href: program },
     { label: 'Builder', href: `/trainer2/dev/drafts?view=builder${builderId ? `&planId=${encodeURIComponent(builderId)}` : ''}` }, { label: 'Settings', href: '/trainer2/auth' }];
   return <nav aria-label="Trainer2 navigation" className={styles.navigation} style={{ bottom: bottomOffset }}>
-      <span className={styles.brand}>Trainer</span>
+      <span className={styles.brand}>{studioEnabled ? 'Trainer 03' : 'Trainer'}</span>
       {items.map(item => <Link key={item.label} href={item.href} prefetch={false} aria-current={active === item.label ? 'page' : undefined}
         onClick={event => { if (new URL(item.href, location.origin).href === location.href) event.preventDefault(); }}>
-        <NavigationIcon label={item.label} /><span>{item.label}</span>
+        <NavigationIcon label={item.label} /><span>{studioEnabled && item.label === 'Training' ? 'Today' : item.label}</span>
       </Link>)}
     </nav>;
 }

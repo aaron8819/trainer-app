@@ -56,3 +56,7 @@
 .planList { display: grid; gap: 16px; }
 .planList li + li { border-top: 1px solid #dcded5; padding-top: 16px; }
 .planList h3 { font-weight: 650; overflow-wrap: anywhere; }
+
+.shell[data-studio] { background:#f6f6f0; color:#18342c; }
+.shell[data-studio] .brand { letter-spacing:-.05em; }
+.shell[data-studio] .navigation a[aria-current] { color:#18342c; background:#d4f67b; border-radius:14px; }

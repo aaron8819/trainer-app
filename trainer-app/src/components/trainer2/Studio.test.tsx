@@ -130,3 +130,37 @@ it('freezes remaining rest, honors off, and never restarts on an exact replay', 
   expect(recordRest(resumed.rest, row, true, 53000)).toBe(resumed.rest);
   expect(recordRest(null, row, true, 1000, 0)?.deadline).toBe(1000);
 });
+
+it('moves personal entries only for the same owner and never replaces existing ratings', async () => {
+  const { personalArchive, restorePersonal } = await import('./PersonalBackup');
+  const { studioKey } = await import('./studio-preferences');
+  const key = studioKey('owner', 2, 'reflection:one');
+  const entry = JSON.stringify({ rating: 'Good', note: 'Kept tempo' });
+  localStorage.setItem(key, entry);
+  localStorage.setItem(studioKey('other', 2, 'reflection:one'), entry);
+  localStorage.setItem(studioKey('owner', 2, 'opening:one'), '150');
+  const data = personalArchive('owner', 2);
+  expect(data.entries).toEqual([['reflection:one', entry]]);
+  expect(() => restorePersonal(data, 'other', 2)).toThrow();
+  expect(() => restorePersonal(data, 'owner', 3)).toThrow();
+  expect(() => restorePersonal({ ...data, entries: [['opening:one', '150']] }, 'owner', 2)).toThrow();
+  localStorage.clear();
+  expect(restorePersonal(data, 'owner', 2)).toBe(1);
+  expect(restorePersonal(data, 'owner', 2)).toBe(0);
+  expect(localStorage.getItem(key)).toBe(entry);
+  localStorage.clear();
+});
+
+it('shows only comparable first working sets and never borrows from a later set', async () => {
+  const { openingReference } = await import('./OpeningReference');
+  const position = createHypertrophyPlan().occurrences[0].positions[0];
+  const target = position.targets[0];
+  target.classification = 'working';
+  target.measurement = { kind: 'externalLoad', convention: 'barbellTotal', value: '95', unit: 'lb', zeroMeaning: 'notAllowed' };
+  const result = { measurement: target.measurement, reps: { value: 8, basis: target.reps.basis }, rir: '2' };
+  const set = { target, planned: true, result };
+  const session = { id: 'o', executionId: 'e', finishedAt: '', lifts: [{ position, sets: [set], logged: 1 }] };
+  expect(openingReference(session, position)?.reps).toBe(8);
+  expect(openingReference(session, { ...position, sourceKey: 'another' })).toBeNull();
+  expect(openingReference({ ...session, lifts: [{ ...session.lifts[0], sets: [{ ...set, result: null }, set] }] }, position)).toBeNull();
+});

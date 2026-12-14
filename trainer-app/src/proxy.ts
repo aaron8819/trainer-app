@@ -12,6 +12,20 @@ export function proxy(request: NextRequest) {
   if (deployment === "deny") return new NextResponse(null, { status: 503 });
   if ((deployment === "hosted-test" || deployment === "v2-production") && request.headers.get("host") !== new URL(process.env.TRAINER2_APP_ORIGIN!).host)
     return new NextResponse(null, { status: 404 });
+  // Keep bookmarked links working while Studio uses athlete-facing URLs.
+  if (deployment === "v2-production" && process.env.NEXT_PUBLIC_TRAINER_STUDIO === "1" &&
+      (request.method === "GET" || request.method === "HEAD")) {
+    const url = request.nextUrl.clone();
+    const execution = pathname.match(/^\/trainer2\/(dev\/executions|workout)\/([a-f0-9-]{36})$/i);
+    if (pathname === "/trainer2/dev/drafts" || execution?.[1] === "dev/executions") {
+      url.pathname = execution ? "/trainer2/workout/" + execution[2] : "/trainer2/plan";
+      return privateAuthResponse(NextResponse.redirect(url));
+    }
+    if (pathname === "/trainer2/plan" || execution?.[1] === "workout") {
+      url.pathname = execution ? "/trainer2/dev/executions/" + execution[2] : "/trainer2/dev/drafts";
+      return privateAuthResponse(NextResponse.rewrite(url));
+    }
+  }
   if (deployment === "v2-production" && pathname === "/") {
     const training = request.nextUrl.clone();
     training.pathname = "/trainer2";

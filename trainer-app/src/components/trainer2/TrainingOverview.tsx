@@ -1,6 +1,7 @@
 'use client';
 
 import { StudioIcon } from './StudioIcon';
+import { PersonalBackup } from './PersonalBackup';
 import { BlockInsights } from './BlockInsights';
 import { SessionBudget } from './SessionBudget';
 import { studioEnabled } from './studio';
@@ -96,6 +97,7 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
     <header className={styles.pilotTitle}><p className={styles.eyebrow}>Training history</p><h1>Progress</h1></header>
     <BlockInsights report epoch={epoch} groups={groups} next={next} weekIndex={weekIndex}
       key={[next.accountId, next.planId, next.revisionId, next.acceptedSequence].join(':')} />
+    {epoch !== undefined && <PersonalBackup account={next.accountId} epoch={epoch} />}
     <Link className={styles.textLink} href="/trainer2?view=program">Review previous programs</Link>
   </div>;
   const previewPanel = <section className={today ? styles.session : styles.card + ' ' + styles.preview}
@@ -120,22 +122,22 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
           {program && studioEnabled ? <div>
             <h2>{groups.length} {groups.length === 1 ? 'week' : 'weeks'} of training</h2>
             <p className={styles.support}>{next.occurrences.filter(o => o.status === 'Finished').length} of {next.occurrences.length} complete</p>
-          </div> : <div className={styles.row}><div><p className={styles.eyebrow}>{group?.deload ? 'Deload' : group?.stage.name ?? 'Training week'}</p>
+          </div> : <div className={styles.row}><div><p className={styles.eyebrow}>{group?.deload ? 'Deload' : today ? 'This week' : group?.stage.name ?? 'Training week'}</p>
             <h2>{program ? 'One clear plan.' : `Week ${currentIndex + 1} of ${groups.length}`}</h2></div>
-            {program && <span className={styles.tag}>Saved · {next.lifecycle} · read-only</span>}
+            {program && <span className={styles.tag}>Saved · {next.lifecycle} · read-only{group?.deload && ' · Lower effort for recovery'}</span>}
           </div>}
           {program ? <>
             <nav aria-label="Program weeks" className={styles.weeks}>{groups.map((g, i) => <button key={`${g.stage.id}:${i}`} type="button"
               aria-label={`Week ${i + 1}${g.deload ? ' Deload' : ''}`} aria-current={i === weekIndex ? 'page' : undefined} aria-pressed={i === weekIndex} className={i === weekIndex ? styles.selected : ''}
               onClick={() => setBrowsedWeek(i)}>{studioEnabled ? <><strong>Week {i + 1}{g.deload && ' · Deload'}</strong>
                 <span>{effortSummary({ ...g.workouts[0].occurrence, positions: g.workouts.flatMap(w => w.occurrence.positions) }).replace('Target ', '')}</span>
-                <StudioIcon name="right" /></> : <>W{i + 1}<small>{g.deload ? 'Deload' : effortSummary({ ...g.workouts[0].occurrence, positions: g.workouts.flatMap(w => w.occurrence.positions) }).replace('Target ', '')}</small></>}</button>)}</nav>
+                <small>{g.workouts.filter(w => status(w.occurrence) === 'Finished').length}/{g.workouts.length} done</small></> : <>W{i + 1}<small>{g.deload ? 'Deload' : effortSummary({ ...g.workouts[0].occurrence, positions: g.workouts.flatMap(w => w.occurrence.positions) }).replace('Target ', '')}</small></>}</button>)}</nav>
             {studioEnabled && <p className={styles.support}>Saved · {next.lifecycle} · read-only</p>}
             <p className={styles.support}>Browsing Week {weekIndex + 1} · {weekIndex === currentIndex ? 'Current training week' : weekIndex < currentIndex ? 'Past week' : 'Planned week'}. Browsing does not advance training.</p>
           </> : <>
             <div role="progressbar" aria-label="Resolved workout progress" aria-valuemin={0} aria-valuemax={count} aria-valuenow={finished + skipped} className={styles.progress}><span style={{ width: `${count ? (finished + skipped) / count * 100 : 0}%` }} /></div>
             <p className={styles.support}>{finished} finished · {skipped} skipped · {count - finished - skipped} remaining</p>
-            <p className={styles.support}>{studioEnabled && focus ? <>{focus.positions.length} exercises · {focus.positions.reduce((sum, p) => sum + p.targets.length, 0)} planned sets · {effortSummary(focus)}</> : <>{effortSummary(current ?? group?.workouts[0]?.occurrence)} · reps in reserve</>}</p>
+            <p className={styles.support}>{studioEnabled && focus ? <>{effortSummary(focus)} · reps in reserve</> : <>{effortSummary(current ?? group?.workouts[0]?.occurrence)} · reps in reserve</>}</p>
             {next.lifecycle === 'Completed' && <p>Your results and saved program remain available for review.</p>}
             {next.execution && <a className={styles.primary} href={`/trainer2/dev/executions/${next.execution.executionId}`}>Resume {next.execution.initial.occurrence.name}</a>}
             {advancement}
@@ -143,7 +145,7 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
         </section>
         {today && focus && status(focus) === 'Pending' &&
           <SessionBudget key={focus.id} workout={focus} />}
-        {studioEnabled && !program && <details key={studioView} className={styles.card}>
+        {studioEnabled && !program && studioView !== 'train' && <details key={studioView} className={styles.card}>
           <summary className="cursor-pointer py-2 font-semibold">Block progress</summary>
           <p className={styles.support}>Finished workouts by week. Skips are counted separately.</p>
           {groups.map((week, i) => {

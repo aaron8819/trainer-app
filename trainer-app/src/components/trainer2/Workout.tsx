@@ -232,9 +232,9 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
           blocked={busy || failed || !!pending || advanceLocked || amendmentLocked} onLock={setSkipLocked} refresh={async (command, planCompleted) => {
             const value = await load(undefined, command, planCompleted); if (!value || !('occurrences' in value)) throw new Error('Plan read failed');
           }} />;
-      const preview = <div className={styles.workoutPreview} data-workout-preview>
+      const preview = <div className={styles.workoutPreview} data-workout-preview data-train={studioView === 'train' || undefined}>
         <Hero>
-        {studioEnabled && document && <StudioIron />}
+        {studioEnabled && document && studioView !== 'train' && <StudioIron />}
         {studioEnabled && document && (eligible || selectedOpen) ?
           <p className={styles.day}>{selectedOpen ? 'In progress' : 'Up next'}{day >= 0 && ' · Day ' + (day + 1)}</p> :
         <div className={styles.previewHeading}><p className={styles.eyebrow}>{selectedRow?.status === 'Finished' || selectedRow?.status === 'Skipped' ? 'Workout review' : 'Workout preview'}</p>
@@ -254,7 +254,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
         {document && previewMessage && <p role="status" className={styles.previewFeedback}>{previewMessage}</p>}
         {!document && message === '' && !previewWorkout && <p className={styles.support}>Program complete. Saved workouts remain available for review.</p>}
         </Hero>
-        {studioEnabled && eligible && !next.execution && !pending && previewWorkout &&
+        {studioEnabled && studioView !== 'train' && eligible && !next.execution && !pending && previewWorkout &&
           <OpeningLoads next={next} epoch={ownershipEpoch} workout={previewWorkout} />}
         {previewWorkout && <PlannedWorkout workout={previewWorkout} design={!!document} hideLoad />}
         {studioEnabled && skipAction}

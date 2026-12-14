@@ -34,7 +34,10 @@ export function WorkoutPreviewExercises({ workout }: { workout: WorkoutIntent })
           <summary>
             <span className={styles.exerciseNumber} aria-hidden="true">{studioEnabled ? String(index + 1).padStart(2, '0') : index + 1}</span>
             <span className={styles.exerciseSummary}>
-              <h4>{exerciseTitle(position.exercise)}</h4>
+              <h4>{studioEnabled && position.exercise.name === 'Standing calf raise (machine/load to calibrate)'
+                ? 'Standing Calf Raise' : exerciseTitle(position.exercise)}</h4>
+              {studioEnabled && position.exercise.name === 'Standing calf raise (machine/load to calibrate)' &&
+                <span>Confirm machine and load before logging</span>}
               {targetGroups(position.targets.map(target => ({ ...target, measurement: null })))
                 .map(group => <span key={group.first}>{group.count} {'\u00d7'} {group.label}</span>)}
             </span>

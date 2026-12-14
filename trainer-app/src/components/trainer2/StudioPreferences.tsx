@@ -1,3 +1,4 @@
+import { OpeningReference } from './OpeningReference';
 import { StudioIcon } from './StudioIcon';
 import { useState } from 'react';
 import { reflectionSchema, readReflection, setupSchema, readSetup, openingKey, readOpening, validOpening, studioKey } from './studio-preferences';
@@ -73,9 +74,12 @@ export function OpeningLoads({ next, epoch, workout }: { next: NextWorkoutRead; 
   const target = targetGroups(focus.targets)[0];
   return <details data-opening className="rounded-3xl p-5">
     <summary className="flex cursor-pointer items-start gap-3"><StudioIcon name="spark" />
-      <span><span className="block text-xs font-bold uppercase tracking-wider">{focus.exercise.name}</span>
+      <span><span className="block text-xs font-bold uppercase tracking-wider">{exerciseTitle(focus.exercise)}</span>
         <strong className="my-1 block text-xl tracking-tight">Opening target</strong>
         <span className="block text-sm">{target.count} × {target.label}</span>
+        {focus.targets[0].measurement && <strong className="block">Planned · {loadLabel(focus.targets[0].measurement)}</strong>}
+        <OpeningReference key={[next.accountId, next.revisionId, next.acceptedSequence, focus.id].join(':')}
+          next={next} workout={workout} focus={focus} />
         <span className="mt-3 flex min-h-11 items-center justify-between border-t border-current/15 pt-2 text-sm font-semibold">
           Choose starting weights<StudioIcon name="right" />
         </span></span></summary>

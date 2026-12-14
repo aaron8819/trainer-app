@@ -3,7 +3,7 @@
 import { studioEnabled } from './studio';
 import { StudioIcon } from './StudioIcon';
 import Link from 'next/link';
-import { createContext, Suspense, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useVisualViewportMetrics } from '@/lib/ui/use-visual-viewport-metrics';
 import styles from './Trainer2Shell.module.css';
@@ -17,8 +17,18 @@ export function useTrainer2Destination(planId: string | undefined, builder = fal
   useEffect(() => { report?.({ planId, builder, logging }); }, [report, planId, builder, logging]);
 }
 
+function listenForConnection(change: () => void) {
+  window.addEventListener('online', change);
+  window.addEventListener('offline', change);
+  return () => {
+    window.removeEventListener('online', change);
+    window.removeEventListener('offline', change);
+  };
+}
+
 export function Trainer2Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const offline = useSyncExternalStore(listenForConnection, () => navigator.onLine === false, () => false);
   const [theme, setTheme] = useState('System');
   const [systemDark, setSystemDark] = useState(false);
   useEffect(() => {
@@ -39,11 +49,14 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
   const report = useCallback((value: Destination) => setDestination(previous => ({ ...value,
     builderId: value.builder ? value.planId : previous.builderId === value.planId ? undefined : previous.builderId })), []);
   const auth = pathname === '/trainer2/auth' || pathname?.startsWith('/trainer2/auth/');
-  const logging = destination.logging && /^\/trainer2\/dev\/executions\/[^/]+$/.test(pathname ?? '');
+  const logging = destination.logging && /^\/trainer2\/(?:dev\/executions|workout)\/[^/]+$/.test(pathname ?? '');
   return <div className={styles.shell} data-trainer2-shell data-theme={studioEnabled && (theme === 'Dark' || (theme === 'System' && systemDark)) ? 'Dark' : undefined} data-studio={studioEnabled || undefined} data-auth={auth || undefined}
     data-logging={logging || undefined} data-keyboard={keyboardOpen || undefined}>
     <DestinationContext.Provider value={report}>
       {!auth && !logging && <Suspense><Trainer2Navigation pathname={pathname} destination={destination} bottomOffset={bottomOffset} /></Suspense>}
+      {studioEnabled && offline && <p role="alert" className="sticky top-0 z-50 bg-amber-100 p-3 text-center font-semibold text-amber-950">
+        Offline · Keep this tab open. Reconnect and check pending saves before continuing.
+      </p>}
       {studioEnabled && auth && <label className="mx-auto flex max-w-lg items-center gap-4 px-8 pt-6">Appearance
         <select className="min-h-11 rounded-lg border px-3" value={theme} onChange={event => {
           const value = event.target.value;
@@ -59,10 +72,10 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
 function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname: string | null; destination: NavigationState; bottomOffset: number }) {
   const params = useSearchParams();
   const builderId = destination.builderId;
-  const planId = pathname?.startsWith('/trainer2/dev/') && !destination.builder ? destination.planId ?? params.get('planId') : null;
+  const planId = (pathname?.startsWith('/trainer2/dev/') || pathname === '/trainer2/plan' || pathname?.startsWith('/trainer2/workout/')) && !destination.builder ? destination.planId ?? params.get('planId') : null;
   const training = planId ? `/trainer2/dev/drafts?planId=${encodeURIComponent(planId)}` : '/trainer2';
   const program = `${training}${planId ? '&' : '?'}view=program`;
-  const active = pathname === '/trainer2/dev/drafts' && destination.builder ? 'Builder' : params.get('view') === 'program' ? 'Program' : 'Training';
+  const active = (pathname === '/trainer2/dev/drafts' || pathname === '/trainer2/plan') && destination.builder ? 'Builder' : params.get('view') === 'program' ? 'Program' : 'Training';
   const items = [{ label: 'Training', href: training }, { label: 'Program', href: program },
     { label: 'Builder', href: `/trainer2/dev/drafts?view=builder${builderId ? `&planId=${encodeURIComponent(builderId)}` : ''}` }, { label: 'Settings', href: '/trainer2/auth' }];
   if (studioEnabled && planId) {

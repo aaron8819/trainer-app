@@ -1,9 +1,11 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as boundary from "./lib/operations/deployment-boundary";
 import { proxy } from "./proxy";
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("UI audit request boundary", () => {
@@ -142,4 +144,25 @@ describe("protected hosted-test route boundary", () => {
     vi.stubEnv("DATABASE_URL", "postgresql://admin.invalid/db");
     expect(request("synthetic.example.test", "/api/trainer2/drafts").status).toBe(503);
   });
+});
+
+it("preserves Studio bookmarks and private routing on the production host only", () => {
+  vi.spyOn(boundary, "currentDeploymentDecision").mockReturnValue("v2-production");
+  const origin = "https://trainer.example";
+  vi.stubEnv("TRAINER2_APP_ORIGIN", origin);
+  vi.stubEnv("NEXT_PUBLIC_TRAINER_STUDIO", "1");
+  const visit = (path: string, host = "trainer.example") => proxy(new NextRequest(origin + path, { headers: { host } }));
+  const id = "11111111-1111-4111-8111-111111111111";
+  for (const [original, clean] of [
+    ["/trainer2/dev/drafts?planId=a&view=train", "/trainer2/plan?planId=a&view=train"],
+    ["/trainer2/dev/executions/" + id, "/trainer2/workout/" + id],
+  ]) {
+    expect(visit(original).headers.get("location")).toBe(origin + clean);
+    const response = visit(clean);
+    expect(response.headers.get("x-middleware-rewrite")).toBe(origin + original);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(visit(clean, "other.example").status).toBe(404);
+  }
+  vi.stubEnv("NEXT_PUBLIC_TRAINER_STUDIO", "0");
+  expect(visit("/trainer2/plan").status).toBe(404);
 });

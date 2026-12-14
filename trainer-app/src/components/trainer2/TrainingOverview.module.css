@@ -373,3 +373,9 @@
  .report>section:first-child,.report>button,.report>p {grid-column:1/-1}
  .screen[data-studio] .programHero,.screen[data-studio] .program>section:last-child,.report>section {padding:24px;border-radius:24px}
 }
+
+.screen[data-studio] .support, .session .exerciseSummary span {font-size: .9375rem; line-height: 1.45}
+.screen[data-studio] .weeks small {font-size: .8125rem; font-weight: 500}
+
+.session .workoutPreview[data-train] > div:first-child {padding: 18px 22px}
+.session .workoutPreview[data-train] > div:first-child > h2 {font-size: 2rem; margin-top: 6px; max-width: 100%}

@@ -12,8 +12,8 @@ function Owner({ id, builder = false, logging = false }: {
 }) { useTrainer2Destination(id, builder, logging); return <p>Owner remains mounted</p>; }
 afterEach(() => { cleanup(); route.pathname = '/trainer2'; route.query = ''; });
 describe('Trainer2 shell destinations', () => {
-  it('hides navigation only for open logging and restores it for completed review and Training', async () => {
-    route.pathname = '/trainer2/dev/executions/execution-a';
+  it.each(['/trainer2/dev/executions/execution-a', '/trainer2/workout/execution-a'])('on %s hides navigation only for open logging and restores it for completed review and Training', async path => {
+    route.pathname = path;
     const view = render(<Trainer2Shell><Owner id="plan-a" logging />
       <a href="/trainer2/dev/drafts?planId=plan-a">Back to training</a></Trainer2Shell>);
     await waitFor(() => expect(screen.queryByRole('navigation')).toBeNull());

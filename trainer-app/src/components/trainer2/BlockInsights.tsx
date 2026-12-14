@@ -157,11 +157,22 @@ function ProgressReview({ timeline }: { timeline: Timeline }) {
     });
   });
   const counts = signals.map((_, i) => rows.filter(row => row.signal === i).length);
-  const selected = choice ?? counts.findIndex(Boolean);
+  const selected = choice !== null && counts[choice] ? choice : counts.findIndex(Boolean);
+  const reasons = new Map<string, number>();
+  for (const { signal, lift } of rows) {
+    if (signal === 3) reasons.set(lift.reason, (reasons.get(lift.reason) ?? 0) + 1);
+  }
   return <section className={styles.reportCard}>
     <p className={styles.eyebrow}>Block review · {rows.length} {rows.length === 1 ? 'exercise' : 'exercises'} by workout</p>
     <h2>What changed?</h2>
-    <p>Latest working session for each workout. Compare planned reps at the same load. Extra sets and deloads stay separate.</p>
+    {rows.length > counts[3] && <p className="my-2 text-base">
+      {counts[0]} improved, {counts[2]} held steady and {counts[1]} lost reps at the same load.
+      {counts[1] > 0 ? ' Open Review to check effort and rest.' : ' Comparisons use planned sets in consecutive working weeks.'}
+    </p>}
+    {counts[3] > 0 && <p className={styles.support}>
+      {counts[3]} {counts[3] === 1 ? 'baseline' : 'baselines'} · {Array.from(reasons, ([reason, n]) => reason + ' (' + n + ')').join(' · ')}.
+      {' '}A new baseline does not mean you stalled.
+    </p>}
     <div className={styles.signals}>{signals.map((label, i) =>
       <button key={label} disabled={!counts[i]} aria-pressed={selected === i} onClick={() => choose(i)}>
         <b>{counts[i]}</b>{label}

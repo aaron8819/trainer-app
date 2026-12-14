@@ -13,7 +13,9 @@ The build-time setting `NEXT_PUBLIC_TRAINER_STUDIO=1` enables the integrated exp
 
 ## Remaining differences
 
-The prototype's pre-start load picker, automatic application of shortened workouts, persistent per-exercise notes and equipment preferences, pause accounting, ratings, general future replacements and theme settings remain outside this version. Program review compares adjacent matching working weeks within one plan. It does not combine histories from different plans. Next-block advice does not automatically select substitutions or change set counts.
+Starting weights are stored in this tab and require confirmation on an untouched first set. Exercise cues, rest settings, increments, preferred substitutions, workout ratings and notes use browser storage scoped to the account and ownership epoch. Clearing browser storage removes them. Appearance is device-wide. Pausing freezes elapsed and rest timers locally. Two consecutive hard ratings trigger a review reminder.
+
+Shortening a workout is advisory. Preferred substitutions require preview and confirmation each time and remain subject to Trainer 2 eligibility. Program review compares adjacent matching working weeks within one plan. It does not combine histories from different plans. Next-block advice does not automatically select substitutions or change set counts.
 
 Trainer 2 remains the only writer. No data import, acceptance, schema change, account transition or credential change is part of this build. A personal beta workout can exist only in the separate beta store. Check for such records before retiring that workspace. Do not replay them through the logger automatically.
 

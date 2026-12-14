@@ -303,3 +303,36 @@ it('shows saved paused state without requesting an unsupported ReadNext or displ
   await screen.findByText(/Program paused/);expect(screen.queryByRole('button',{name:'Start workout'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Activate plan'})).toBeNull();expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+describe.runIf(process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1')('next block', () => {
+  it('copies only after confirmation and prioritizes a retained new draft on reload', async () => {
+    const source = state();
+    const fetcher = vi.fn().mockResolvedValue(json({
+      ...source, state: { lifecycle: 'Active', initialApprovedRevisionId: source.revisionId },
+    }));
+    vi.stubGlobal('fetch', fetcher);
+    const builder = <DraftWorkbench accountId="account-a" ownershipEpoch={0} fromPlan={source.planId} />;
+    const view = render(builder);
+    expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Customize next block' }));
+    await waitFor(() => expect(screen.getByLabelText('Plan name')).toHaveValue('Next · ' + source.intent.name));
+    view.unmount();
+    render(builder);
+    expect(screen.getByLabelText('Plan name')).toHaveValue('Next · ' + source.intent.name);
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith('/api/trainer2/drafts/' + source.planId, { cache: 'no-store' });
+  });
+  it('ignores a previous source response and leaves a failed copy retryable', async () => {
+    let release!: (value: ReturnType<typeof json>) => void;
+    vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+      .mockResolvedValue(json({}, false)));
+    const source = state();
+    const view = render(<DraftWorkbench accountId="account-a" ownershipEpoch={0} fromPlan={source.planId} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Customize next block' }));
+    view.rerender(<DraftWorkbench accountId="account-a" ownershipEpoch={0} fromPlan={crypto.randomUUID()} />);
+    await act(async () => release(json({ ...source, state: { lifecycle: 'Active', initialApprovedRevisionId: source.revisionId } })));
+    fireEvent.click(screen.getByRole('button', { name: 'Customize next block' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not copy');
+    expect(screen.getByRole('button', { name: 'Customize next block' })).toBeEnabled();
+    expect(screen.queryByLabelText('Plan name')).toBeNull();
+  });
+});

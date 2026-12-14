@@ -254,3 +254,27 @@ export function sharedSwapConflicts(doc: DraftDocument, rowKey: string, next: Po
     return fields.length ? [{ occurrenceId: o.id, positionId: p.id, fields }] : [];
   }));
 }
+
+// Start a separate draft from authored defaults. Never inherit week overrides,
+// execution substitutions, logged loads or the original program's identities.
+export function nextBlockDraft(source: DraftDocument, id: IdFactory = () => crypto.randomUUID()): DraftDocument {
+  if (!source.builder) throw new Error('Workout defaults unavailable');
+  const defaults = structuredClone(source.builder);
+  const stages = source.stages.map(stage => ({ ...stage, id: id() }));
+  const stageIds = new Map(source.stages.map((stage, i) => [stage.id, stages[i].id]));
+  for (const week of defaults.weeks) week.stageId = stageIds.get(week.stageId)!;
+  for (const workout of defaults.workouts) {
+    workout.key = id();
+    for (const row of workout.rows) {
+      row.key = id();
+      row.prescription.measurement = null;
+    }
+  }
+  return expandWorkoutDefaults({
+    schemaVersion: 1, name: ('Next · ' + source.name).slice(0, 200), stages, builder: defaults,
+    progression: structuredClone(source.progression), endpoint: source.endpoint,
+    occurrences: defaults.weeks.flatMap(week => defaults.workouts.map(workout => ({
+      id: id(), stageId: week.stageId, name: workout.name, workoutKey: workout.key, weekOverride: false, positions: [],
+    }))),
+  }, id);
+}

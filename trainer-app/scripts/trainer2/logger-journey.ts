@@ -21,9 +21,37 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   const shot = async (name: string) => page.screenshot({ path: resolve(artifact, name + '.png'), fullPage: true });
   const read = async () => page.evaluate(async path => { const response = await fetch(path); if (!response.ok) throw new Error('Execution read failed'); return response.json(); }, `/api/trainer2/executions/${executionId}`);
   const draft = async () => page.evaluate(({ accountId, executionId }) => Object.fromEntries(Object.entries(sessionStorage).filter(([key]) => key.startsWith(`trainer2-result:${accountId}:${executionId}:`))), { accountId, executionId });
+  if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1') {
+    await page.goto(home);
+    await expect(page.getByRole('link', { name: 'Today', exact: true })).toBeVisible();
+    await page.getByText('Block progress', { exact: true }).click({ timeout: 90_000 });
+    await expect(page.getByRole('progressbar', { name: 'Week 1 finished' })).toBeVisible();
+    await page.getByRole('button', { name: 'Compare logged sets' }).click();
+    await expect(page.getByRole('heading', { name: 'Direct work', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Workout history', exact: true })).toBeVisible();
+    const draftTab = await page.context().newPage();
+    try {
+      const link = await page.getByRole('link', { name: 'Plan next block', exact: true }).getAttribute('href');
+      assert(link);
+      await draftTab.goto(new URL(link, base).href, { timeout: 120_000 });
+      await draftTab.getByRole('button', { name: 'Customize next block', exact: true }).click();
+      await expect(draftTab.getByLabel('Plan name', { exact: true })).toHaveValue(/^Next · /);
+    } finally { await draftTab.close(); }
+    pass('Studio reads finished results and opens an independent, editable next block');
+
+  }
   await page.goto(url);
   await expect(active.getByLabel('Set 1 Actual load', { exact: true })).toHaveValue('132.28');
   await expect(active.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('');
+  if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1') {
+    const coach = active.getByText('Coach · working sets', { exact: true });
+    await coach.click();
+    await expect(active.getByText('Set a baseline', { exact: true })).toBeVisible();
+    await coach.click();
+    await expect(active.getByLabel('Set 1 Actual load', { exact: true })).toHaveValue('132.28');
+    await expect(active.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('');
+    pass('Coaching opens against the active position and leaves prescribed load and reps unchanged');
+  }
   const initialRead = await validateExecutionRead(await read(), accountId, executionId);
   const prescribedTargets = initialRead.initial.occurrence.positions[0].targets;
   assert(prescribedTargets[0].rir !== null, 'Fixture must prescribe first-set RIR');
@@ -319,6 +347,9 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   await expect(page.getByText('Workout finished.', { exact: false }).first()).toBeVisible();
   await page.goto(url);
   await expect(page.getByRole('heading', { name: 'Workout finished', exact: true })).toBeVisible();
+  if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1') {
+    await expect(page.getByRole('region', { name: 'Session review' })).toBeVisible();
+  }
   const finished = await validateExecutionRead(await read(), accountId, executionId);
   assert.equal(finished.lifecycle, 'Finished');
   assert.deepEqual(finished.results, beforeFinish.results);

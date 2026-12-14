@@ -1,8 +1,9 @@
 "use client";
+import { studioEnabled } from './studio';
 import { useEffect, useRef, useState } from 'react';
 import { draftDocument, createDraftCommand, editDraftCommand, type DraftDocument, type DraftCommand } from '@/lib/trainer2-contracts/draft';
-import { createHypertrophyPlan, repairBuilderMetadata } from '@/lib/engine/trainer2/plan-builder';
-import { readSavedDocument } from '@/lib/engine/trainer2/planning';
+import { createHypertrophyPlan, nextBlockDraft, repairBuilderMetadata } from '@/lib/engine/trainer2/plan-builder';
+import { readSavedDocument, validateWorkoutDefaults } from '@/lib/engine/trainer2/planning';
 import { control } from './DraftEditor';
 import styles from './Builder.module.css';
 import { PlanBuilder } from './PlanBuilder';
@@ -20,10 +21,10 @@ import { Instructions } from './Instructions';
 import { useTrainer2Destination } from './Trainer2Shell';
 
 type WriteCommand = DraftCommand | ActivatePlanCommand | InstructionCommand;
-type Props = { accountId: string; ownershipEpoch: number; initialPlanId?: string; view?: 'program'; hostedTrial?: boolean; production?: boolean };
-export function DraftWorkbench(props: Props) { return <Workbench key={`${props.accountId}:${props.initialPlanId ?? ''}`} {...props} />; }
+type Props = { fromPlan?: string; accountId: string; ownershipEpoch: number; initialPlanId?: string; view?: 'program'; hostedTrial?: boolean; production?: boolean };
+export function DraftWorkbench(props: Props) { return <Workbench key={`${props.accountId}:${props.initialPlanId ?? ''}:${props.fromPlan ?? ''}`} {...props} />; }
 type Loaded = SavedPlanResponse;
-function Workbench({ accountId, ownershipEpoch, initialPlanId = '', view, hostedTrial = false, production = false }: Props) {
+function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', view, hostedTrial = false, production = false }: Props) {
   const recoveryKey = `trainer2-builder:${accountId}:${initialPlanId || 'new'}`;
   const [templateOpen, setTemplateOpen] = useState(!initialPlanId);
   const [recoveryReady, setRecoveryReady] = useState(false);
@@ -59,7 +60,7 @@ function Workbench({ accountId, ownershipEpoch, initialPlanId = '', view, hosted
     try { const retained = sessionStorage.getItem('trainer2-device'); if (retained) return retained; const id = crypto.randomUUID(); sessionStorage.setItem('trainer2-device', id); return id; }
     catch { return crypto.randomUUID(); } // Draft checkpoint still must succeed before sending a save.
   }
-  function bookmark(id: string) { const url = new URL(window.location.href); url.searchParams.set('planId', id); window.history.replaceState(null, '', url); }
+  function bookmark(id: string) { const url = new URL(window.location.href); url.searchParams.delete('fromPlan'); url.searchParams.set('planId', id); window.history.replaceState(null, '', url); }
   function beginRequest() { if (inFlight.current) return false; ++reviewRequest.current; setReviewBusy(false); inFlight.current = true; setBusy(true); setStale(true); return true; }
   function endRequest() { inFlight.current = false; setBusy(false); }
   async function refresh(id: string, accepted: false | 'save' | 'activate' = false, request = reviewRequest.current) {
@@ -166,6 +167,23 @@ function Workbench({ accountId, ownershipEpoch, initialPlanId = '', view, hosted
     return { schemaVersion: 1 as const, actionId: crypto.randomUUID(), originatingAccountId: accountId,
       deviceId: deviceIdentity(), ownershipEpoch, dependsOn: [] };
   }
+  async function startNextBlock() {
+    if (!studioEnabled || !fromPlan || !templateOpen || !beginRequest()) return;
+    try {
+      const response = await fetch('/api/trainer2/drafts/' + encodeURIComponent(fromPlan), { cache: 'no-store' });
+      if (!response.ok) throw new Error('Unavailable');
+      const source = await validateReviewResponse(await response.json(), { accountId, planId: fromPlan });
+      if (source.state.lifecycle !== 'Completed' && source.state.lifecycle !== 'Active') throw new Error('Invalid program');
+      const draft = draftDocument.parse(nextBlockDraft(readSavedDocument(source.intent)));
+      validateWorkoutDefaults(draft);
+      if (!present.current) return;
+      setForm(draft);
+      setMessage('Next block · unsaved changes');
+      setTemplateOpen(false);
+    } catch {
+      setMessage('Could not copy these defaults. Reopen the program or use the starter template.');
+    } finally { setStale(false); endRequest(); }
+  }
   function save() {
     if (inFlight.current || stale || conflict || uncertain || !form) return;
     const parsed = draftDocument.safeParse(form);
@@ -221,11 +239,20 @@ function Workbench({ accountId, ownershipEpoch, initialPlanId = '', view, hosted
       onRetry={() => void reload()} />
   </TrainingHomeFrame>;
   if (templateOpen && form) return <main className={styles.shell}><div className={styles.content}>
-    <header className={styles.header}><p className="text-2xl font-bold">Trainer²</p><h1>Build a plan</h1><p className={styles.muted}>Start with a complete template. Customize what you need.</p></header>
+    <header className={styles.header}><p className="text-2xl font-bold">{studioEnabled ? 'Trainer 03' : 'Trainer²'}</p><h1>Build a plan</h1><p className={styles.muted}>Start with a complete template. Customize what you need.</p></header>
+    {studioEnabled && fromPlan && <section className={styles.template}>
+      <h2>Plan your next block</h2>
+      <p>Copy the saved workout defaults, exercises, set counts and weekly effort. Start with blank weights.
+        Week overrides, later amendments and logged changes stay with the previous program.</p>
+      <button type="button" className={styles.primary} disabled={busy} onClick={() => void startNextBlock()}>
+        {busy ? 'Reading program…' : 'Customize next block'}
+      </button>
+      {message.startsWith('Could not copy') && <p role="alert">{message}</p>}
+    </section>}
     <section className={styles.template}><p className={styles.muted}>STRENGTH & HYPERTROPHY</p><h2>Five-week hypertrophy</h2><p>Four workouts per week. Four accumulation weeks, then a deload.</p>
       <div className={styles.art} aria-hidden="true">{[60,72,86,100,40].map((height,i) => <span key={i} style={{ height: height + '%', background: i === 4 ? '#83946c' : undefined }} />)}</div>
       <p>Lower A · Upper A · Lower B · Upper B</p><p className={styles.muted}>Weekly RIR 3 / 3 / 2 / 1 / 4. Deload working sets are halved, rounded up. Starting loads are unspecified.</p>
-      <button className={styles.primary} onClick={() => setTemplateOpen(false)}>Customize this template</button>
+      <button className={styles.primary} disabled={busy} onClick={() => setTemplateOpen(false)}>Customize this template</button>
     </section><p className="mt-5 text-sm">{production ? 'Saving keeps a draft; activation is a separate reviewed command.' : 'Synthetic local workspace. Saving keeps a draft; activation is a separate reviewed command.'}</p>
   </div></main>;
   return <main className={styles.shell}><div className={`${styles.content} space-y-5`}>

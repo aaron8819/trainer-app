@@ -28,10 +28,15 @@ export async function verifyAmendmentUpgrade({ admin, pass }: { admin: Pool; pas
   const target = new URL(source); target.pathname = '/' + name;
   const migration = '20261118010000_trainer2_pending_exercise_amendment';
   let created = false, pool: Pool | undefined, db: PrismaClient | undefined;
+  const closed: Promise<void>[] = [];
   const priorOwner = process.env.TRAINER2_OWNER_USER_ID;
   try {
     await admin.query(`CREATE DATABASE "${name}"`); created = true;
     pool = new Pool({ connectionString: target.toString(), max: 3 });
+    // pg-pool can resolve end() after removing idle clients but before their sockets close.
+    pool.on('connect', client => {
+      closed.push(new Promise<void>(resolve => client.once('end', () => resolve())));
+    });
     assert.equal((await pool.query('SELECT current_database() AS db')).rows[0].db, name);
     for (const entry of readdirSync('prisma/migrations').filter(n => n < migration && n !== 'migration_lock.toml').sort())
       await pool.query(readFileSync(`prisma/migrations/${entry}/migration.sql`, 'utf8'));
@@ -93,9 +98,12 @@ export async function verifyAmendmentUpgrade({ admin, pass }: { admin: Pool; pas
   } finally {
     if (priorOwner === undefined) delete process.env.TRAINER2_OWNER_USER_ID; else process.env.TRAINER2_OWNER_USER_ID = priorOwner;
     try { await db?.$disconnect(); } finally {
-      try { await pool?.end(); } finally {
+      try {
+        await pool?.end();
+        await Promise.all(closed);
+      } finally {
         if (created) {
-          await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+          await admin.query(`DROP DATABASE "${name}"`);
           assert.equal((await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [name])).rowCount, 0);
         }
       }

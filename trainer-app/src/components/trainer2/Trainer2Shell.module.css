@@ -56,3 +56,72 @@
 .planList { display: grid; gap: 16px; }
 .planList li + li { border-top: 1px solid #dcded5; padding-top: 16px; }
 .planList h3 { font-weight: 650; overflow-wrap: anywhere; }
+
+.shell[data-studio] { background:#f6f6f0; color:#18342c; }
+.shell[data-studio] .brand { letter-spacing:-.05em; }
+.shell[data-studio] .navigation a[aria-current] { color:#18342c; background:#d4f67b; border-radius:14px; }
+
+@media (min-width: 768px) {
+  .shell[data-studio]:not([data-auth]):not([data-logging]) { padding-left: 0; }
+  .shell[data-studio] .navigation {
+    position: static; width: 100%; max-width: 1064px; margin: auto; padding: 14px 24px;
+    flex-direction: row; align-items: center; gap: 6px; background: #fffefa;
+    border-right: 0; border-bottom: 1px solid #e1e6de; overflow: visible;
+  }
+  .shell[data-studio] .brand { display: flex; align-items: center; gap: 6px; margin: 0 auto 0 0; padding: 0; }
+  .shell[data-studio] .brand sup { color: #54705c; font-size: 13px; }
+  .shell[data-studio] .brand > span {
+    display: grid; place-items: center; background: #18342c; color: #d4f67b;
+    width: 38px; height: 38px; border-radius: 12px;
+  }
+  .shell[data-studio] .brand svg { transform: rotate(-36deg); }
+  .shell[data-studio] .navigation a { font-weight: 600; gap: 8px; padding: 10px 14px; }
+}
+@media (max-width: 767px) {
+  .shell[data-studio] .navigation { background: #fffefaf5; gap: 3px; }
+  .shell[data-studio] .navigation a { height: 58px; color: #52665b; }
+  .shell[data-studio] .navigation a[aria-current]::after { display: none; }
+}
+@media (min-width: 980px) { .shell[data-studio][data-logging] > main { max-width: 1110px; } }
+
+.shell[data-theme="Dark"] { color-scheme: dark; }
+.shell[data-theme="Dark"] {
+  --studio-page: light-dark(#f6f6f0, #101d19);
+  --studio-card: light-dark(#fff, #20352e);
+  --studio-text: light-dark(#18342c, #f2f8ef);
+  color: var(--studio-text);
+  background: var(--studio-page);
+}
+.shell[data-theme="Dark"] :is(main, [data-studio]) {
+  --ink: var(--studio-text);
+  --line: light-dark(#dae4da, #52675c);
+  --muted: light-dark(#52665b, #c2d5cc);
+  color: var(--studio-text);
+  background: var(--studio-page);
+}
+.shell[data-theme="Dark"] :is(section, article, details, dialog, textarea, select, input, .navigation) {
+  background-color: var(--studio-card);
+  color: var(--studio-text);
+  border-color: light-dark(#d4ded3, #51675e);
+}
+.shell[data-theme="Dark"] :is(button, a, summary, label, [class*="text-slate"], [class*="text-teal"]) {
+  color: var(--studio-text);
+}
+.shell[data-theme="Dark"] :is(button, .navigation a) {
+  background-color: var(--studio-card);
+  border-color: light-dark(#bad0bf,#617568);
+}
+.shell[data-theme="Dark"] :is([aria-current="page"],button[aria-pressed="true"],button[type="submit"]) {
+  background: #d4f67b;
+  color: #18342c;
+}
+
+.shell[data-theme="Dark"] :is([class*="bg-white"],[class*="bg-slate-"],[class*="bg-green-50"],[class*="bg-teal-50"],[class*="valueControl"],[class*="valueReadout"],[class*="choice"],[class*="previewExercises"]) {
+  background-color:#20352e;
+  color:#f2f8ef;
+}
+.shell[data-theme="Dark"] :is([class*="hero"], [class*="programHero"], [class*="target"], [class*="step"], [class*="status"], [class*="muted"]) {
+  background-color:#264337;
+  color:#f2f8ef;
+}
+.shell[data-theme="Dark"] .navigation a[aria-current] { background:#d4f67b; color:#18342c; }

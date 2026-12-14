@@ -1,0 +1,29 @@
+# Trainer 3 in the Trainer 2 application
+
+The build-time setting `NEXT_PUBLIC_TRAINER_STUDIO=1` enables the integrated experience at the existing authenticated Trainer 2 routes. An absent setting keeps the previous experience. Changing the setting requires a new build. This branch does not alter hosted configuration.
+
+## What changes
+
+[The parity audit](STUDIO_PARITY.md) records the baseline at 01b2634c. This revision adds the following features.
+
+- Today brings the selected workout and its existing Start and Resume actions to the front. Time check ranks whole exercises by pinned choices, priority and available time. Exclusions affect the estimate only.
+- Coach opens on a required catalog working set. It uses the authenticated program revision and up to three consecutive earlier occurrences of the same workout and exercise. Skips, missing evidence, incompatible loads, changed ranges or rest, and deloads prevent automatic increases. It can suggest one more total rep, redistribute remaining reps after logging or suggest a confirmed increment after two successful exposures. A recommendation never fills a result or edits a plan. Rack choices apply within the open logger.
+- Block progress loads finished sessions on demand for direct muscle volume, searchable history, matched rep comparisons and next-block advice. The first primary muscle receives the direct set count. Corrections are read on refresh.
+- Plan next block opens the existing builder. Customize next block copies the previous program's defaults into an independent unsaved plan with new IDs and blank weights. Overrides, amendments and session-local edits stay behind. A retained draft has priority. The normal Save, Review and Activate steps still apply.
+
+## Remaining differences
+
+Starting weights are stored in this tab and require confirmation on an untouched first set. Exercise cues, rest settings, increments, preferred substitutions, workout ratings and notes use browser storage scoped to the account and ownership epoch. Clearing browser storage removes them. Appearance is device-wide. Pausing freezes elapsed and rest timers locally. Two consecutive hard ratings trigger a review reminder.
+
+Shortening a workout is advisory. Preferred substitutions require preview and confirmation each time and remain subject to Trainer 2 eligibility. Program review compares adjacent matching working weeks within one plan. It does not combine histories from different plans. Next-block advice does not automatically select substitutions or change set counts.
+
+Trainer 2 remains the only writer. No data import, acceptance, schema change, account transition or credential change is part of this build. A personal beta workout can exist only in the separate beta store. Check for such records before retiring that workspace. Do not replay them through the logger automatically.
+
+## Cutover checks
+
+1. Compare the deployment revision with the reviewed branch base. Qualify the actual release tree under the repository release procedure.
+2. In an authorized disposable environment, exercise a complete week including interrupted saves, exact retry, concurrent changes, a substitution, a skipped workout, an amended pending workout, a historical correction and explicit advancement. Confirm the next program opens and old results still resolve.
+3. Check the enabled build on phone and desktop. Verify keyboard clearance, plate-guide controls, history, session review and recovery after reload. Check the same account with the fallback build.
+4. Keep the prior build available. Stop rollout if a confirmed set disappears, retry duplicates an action, prescriptions change unexpectedly, account access differs or the logger cannot resume. Restore the previous build and preserve pending device data. Follow the existing recovery procedure before retrying.
+
+A hosted deployment, a database-backed rehearsal and retiring the personal beta each require their own explicit scope. Component tests cover synthetic data only.

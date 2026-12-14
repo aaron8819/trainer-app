@@ -1,4 +1,11 @@
 'use client';
+import { defaultRack } from './plate-math';
+import { WorkoutClock, readClock, runningClock, toggleClock } from './WorkoutClock';
+import { ExercisePreferences } from './StudioPreferences';
+import { openingKey, readOpening, setupKey, readSetup } from './studio-preferences';
+import { WorkoutCoach } from './WorkoutCoach';
+import { historyTrend } from '@/lib/engine/trainer2/history-trend';
+import { studioEnabled } from './studio';
 import { exerciseTitle } from './exercise-title';
 import { WorkoutWarmup } from './WorkoutWarmup';
 import { EquipmentResistance } from './EquipmentSetup';
@@ -47,6 +54,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   refreshExecution: () => Promise<ExecutionRead>;
   refresh: () => Promise<SavedSetResult[]>;
 }) {
+  const [rack, setRack] = useState(defaultRack);
   const [swapActive, setSwapActive] = useState(false), [additionActive, setAdditionActive] = useState(false);
   const swapLocks = useRef<Record<string, boolean>>({});
   const lockCallbacks = useRef<Record<string, (value: boolean) => void>>({});
@@ -90,6 +98,16 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     return () => { dialog.close(); trigger?.focus({ preventScroll: true }); };
   }, [historyOpen]);
   const [inputEpoch, setInputEpoch] = useState(0);
+  const clockKey = timerKey + ':' + ownershipEpoch + ':clock';
+  const [clock, setClock] = useState(runningClock);
+  function updateTimers(time: typeof clock, next: RestState | null) {
+    setClock(time);
+    setRest(next);
+    try {
+      localStorage.setItem(clockKey, JSON.stringify(time));
+      localStorage.setItem(timerKey, JSON.stringify(next));
+    } catch { /* The active tab can still time the workout. */ }
+  }
   const [rest, setRest] = useState<RestState | null>(null);
   const panel = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), timer = useRef<HTMLDivElement>(null);
   const movement = useRef(false);
@@ -116,6 +134,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       const retained: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
       if (typeof retained === 'string' && sets.some(s => s.id === retained)) select(retained);
       setRest(readRest(localStorage.getItem(timerKey)));
+      if (studioEnabled) setClock(readClock(clockKey));
     } catch { /* Invalid convenience storage does not block logging. */ }
     // Parent keys this controller by execution.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,13 +143,27 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     const source = sets.find(s => s.id === record.targetId); if (!source) return;
     let prior = rest;
     try { prior = readRest(localStorage.getItem(timerKey)) ?? prior; } catch { /* In-memory fallback. */ }
-    const next = recordRest(prior, record, source.position.role === 'Main lift');
+    const override = studioEnabled ? readSetup(setupKey(execution.initial.accountId, ownershipEpoch, source.position)).rest : '';
+    const now = Date.now();
+    const next = recordRest(prior, record, source.position.role === 'Main lift', now, override ? Number(override) : undefined);
+    if (studioEnabled && clock.pausedAt && next?.event === record.actionId && prior?.event !== next.event) {
+      updateTimers(toggleClock(clock, null, now).clock, next);
+      return;
+    }
     try { localStorage.setItem(timerKey, JSON.stringify(next)); } catch { /* Advisory only. */ }
     setRest(next);
   }
   const active = sets.find(s => s.id === selected);
   const count = sets.filter(s => execution.results.some(r => r.targetId === s.id && r.result)).length;
   const skippedCount = sets.filter(s => execution.skips?.some(k => k.targetId === s.id) && !execution.results.some(r => r.targetId === s.id)).length;
+  const [setupVersion, refreshSetup] = useState(0);
+  const preferenceKey = studioEnabled && active ? setupKey(execution.initial.accountId, ownershipEpoch, active.position) : '';
+  const setup = preferenceKey ? readSetup(preferenceKey) : null;
+  const initialPosition = active && execution.initial.occurrence.positions.find(p => p.id === active.position.id);
+  const opening = studioEnabled && active && active.number === 1 && initialPosition &&
+    currentAssignment(execution, active.positionId).version === 0 ?
+    readOpening(openingKey(execution.initial.accountId, ownershipEpoch, execution.initial.revisionId,
+      execution.initial.amendment, initialPosition), initialPosition) : '';
   const historyPositionId = active?.positionId;
   const [historyData, setHistoryData] = useState<ExerciseHistoryRead | null>(null);
   const [historyError, setHistoryError] = useState(false);
@@ -151,6 +184,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
   }, [historyOpen, historyPositionId, execution.executionId]);
   const historySessions = historyData?.sessions ?? [];
+  const trend = studioEnabled ? historyTrend(historySessions) : null;
   function loadOlderHistory() {
     if (!historyData?.nextCursor || !historyPositionId || loadingOlder) return;
     const cursor = historyData.nextCursor, controller = new AbortController();
@@ -202,8 +236,14 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     else groups.push({ id: owned.id, role, positions: [owned] });
   }
   return <>
+    {studioEnabled && <WorkoutClock started={execution.initial.startedAt} clock={clock} onToggle={() => {
+      let latest = rest;
+      try { latest = readRest(localStorage.getItem(timerKey)); } catch { /* Local timing is optional. */ }
+      const next = toggleClock(clock, rest, Date.now(), latest);
+      updateTimers(next.clock, next.rest);
+    }} />}
     <WorkoutWarmup text={execution.initial.occurrence.warmup} />
-    <div ref={timer} className={styles.timerSlot}><RestBar storageKey={timerKey} state={rest} onChange={setRest} /></div>
+    <div ref={timer} className={styles.timerSlot}>{!clock.pausedAt && <RestBar storageKey={timerKey} state={rest} onChange={setRest} />}</div>
     <section ref={panel} aria-label="Active set" style={{ overflowAnchor: 'none' }} className={styles.card}>
       {active && <EquipmentResistance exercise={active.position.exercise} />}
       <div className="mb-3"><div className="flex justify-between text-xs text-slate-500"><span className="font-semibold tracking-wide">{active && execution.results.some(r => r.targetId === active.id) ? 'EDIT SAVED SET' : 'CURRENT EXERCISE'}</span><span>{count + skippedCount}/{sets.length} resolved</span></div><div role="progressbar" aria-valuenow={count + skippedCount} aria-valuemin={0} aria-valuemax={sets.length} aria-label="Resolved set progress" className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-black" style={{ width: `${(count + skippedCount) / sets.length * 100}%` }} /></div></div>
@@ -214,11 +254,22 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
         className="mt-3 min-h-11 rounded-xl bg-black px-5 py-3 font-semibold text-white disabled:opacity-40">Finish workout</button>}
       {active && <>
         <p className={styles.target}>{execution.additions?.some(a => a.content.target.id === active.id) ? 'Session target' : 'Starting target'} · {targetLabel({ ...active.target, measurement: null })}{active.target.measurement && <> · {!('value' in active.target.measurement) ? 'Bodyweight' : `${'value' in active.target.measurement ? pounds(active.target.measurement.value, active.target.measurement.unit) : ''} lb prescribed`}</>}{!active.target.measurement && active.number === 1 && execution.firstSetLoads?.some(h => h.positionId === active.position.id) && ' · Last time'}</p>
+        {studioEnabled && 'sourceKey' in active.position && active.position.sourceKey && active.position.exercise.kind === 'catalogSnapshot' &&
+          active.target.required && active.target.classification === 'working' &&
+          !execution.additions?.some(a => a.content.target.id === active.id) &&
+          <WorkoutCoach rack={rack} increment={setup?.increment} key={[setupVersion, execution.executionId, active.positionId, currentAssignment(execution, active.positionId).version].join(':')}
+            execution={execution} positionId={active.positionId} />}
+        {setup?.cue && <p className="my-2 break-words rounded-lg bg-green-50 p-2 text-green-950">{setup.cue}</p>}
         <dialog ref={historyDialog} onCancel={() => setHistoryOpen(false)} aria-label="Exercise history" className={styles.historyDialog}>
           <div className={styles.sheetHead}><h2>History</h2><button type="button" onClick={() => setHistoryOpen(false)}>Close history</button></div>
           <div className={styles.sheetBody}>
           {historyError ? <p role="alert">History could not be loaded. Close and reopen to retry.</p> : !historyData ? <p role="status">Loading history...</p> : <>{active && <EquipmentResistance exercise={active.position.exercise} />}
             <p className="mb-2 text-xs text-slate-600">Select sessions to compare. Latest saved results shown.</p>
+            {trend && <section className="my-3 rounded-xl bg-green-50 p-4 text-green-950" aria-label="First set trend">
+              <p className="text-sm">First set · same load · {trend.rows.length} matches, oldest first. Workouts may differ or be nonconsecutive.</p>
+              <strong>{trend.label}</strong> · {trend.detail}
+              <p>{trend.rows.map(row => row.reps + ' reps at ' + row.rir + ' RIR').join(' → ')}</p>
+            </section>}
             {!historySessions.length && <p>No comparable results found in the workouts checked.</p>}
             {historySessions.map((prior, sessionIndex) => {
               const historyMeanings = [...new Set(prior.sets.flatMap(r => { const m = r.result.measurement; return m && 'value' in m ? [loadLabel(m).split(' lb ')[1]] : []; }))];
@@ -236,7 +287,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
 
           </div></dialog>
       </>}
-      {sets.map(s => <SetResultRow optionsMount={optionsMount} sessionAdded={execution.additions?.some(a => a.content.target.id === s.id) || execution.exerciseAdditions?.some(a => a.content.position.targets.some(t => t.id === s.id))} key={`${s.id}:${currentAssignment(execution, s.positionId).version}:${inputEpoch}`} assignment={currentAssignment(execution, s.positionId)} active={selected === s.id} activePanel accountId={execution.initial.accountId} ownershipEpoch={ownershipEpoch} executionId={execution.executionId}
+      {sets.map(s => <SetResultRow opening={selected === s.id ? opening : undefined} rack={rack} onRack={setRack} optionsMount={optionsMount} sessionAdded={execution.additions?.some(a => a.content.target.id === s.id) || execution.exerciseAdditions?.some(a => a.content.position.targets.some(t => t.id === s.id))} key={`${s.id}:${currentAssignment(execution, s.positionId).version}:${inputEpoch}`} assignment={currentAssignment(execution, s.positionId)} active={selected === s.id} activePanel accountId={execution.initial.accountId} ownershipEpoch={ownershipEpoch} executionId={execution.executionId}
         targetId={s.id} number={s.number} saved={execution.results.find(r => r.targetId === s.id)} prescription={s.target} exercise={s.position.exercise}
         rememberedOptions={execution.results.filter(r => r.result && r.targetId !== s.id && sets.some(p => p.positionId === s.positionId && p.id === r.targetId) && (!r.assignment || canonicalJson(r.assignment) === canonicalJson(currentAssignment(execution, s.positionId))))
           .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt) || b.targetId.localeCompare(a.targetId))[0]
@@ -245,6 +296,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
         preceding={sets.filter(p => p.positionId === s.positionId && p.number < s.number).reverse().flatMap(p => execution.results.filter(r => r.targetId === p.id && (!r.assignment || canonicalJson(r.assignment) === canonicalJson(currentAssignment(execution, s.positionId)))))}
         skipped={execution.skips?.find(k => k.targetId === s.id)} refreshExecution={refreshExecution} onReturn={() => select(firstUnrecorded(execution.results), true)}
         locked={locked || swapActive} onInputState={onInputState} refresh={refresh} onRecorded={recorded} onSubmission={() => onSubmission(s.id)} />)}
+      {preferenceKey && <ExercisePreferences key={preferenceKey} storageKey={preferenceKey} onSave={() => refreshSetup(v => v + 1)} />}
       <div className={styles.secondary}><div ref={setOptionsMount} className={styles.optionsSlot} />      {executionPositions(execution).map(p => <span key={p.id} hidden={active?.positionId !== p.id}><SwapExercise execution={execution} positionId={p.id} ownershipEpoch={ownershipEpoch} locked={locked || additionActive}
         refresh={refreshExecution} onLock={lockCallbacks.current[p.id]} onChanged={() => { setInputEpoch(e => e+1); setHistoryOpen(false); setTimeout(reveal, 0); }} /></span>)}
 {active && <button ref={historyTrigger} type="button" aria-haspopup="dialog" aria-expanded={historyOpen} className="min-h-11 min-w-20 shrink-0 rounded-full border border-slate-200 px-3 text-xs font-semibold" onClick={() => setHistoryOpen(v => !v)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="12" width="4" height="9" rx="1" /><rect x="10" y="3" width="4" height="18" rx="1" /><rect x="17" y="8" width="4" height="13" rx="1" /></svg>History</button>}</div>

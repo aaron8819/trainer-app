@@ -1,5 +1,6 @@
 'use client';
 
+import { studioEnabled } from './studio';
 import Link from 'next/link';
 import { createContext, Suspense, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -17,16 +18,38 @@ export function useTrainer2Destination(planId: string | undefined, builder = fal
 
 export function Trainer2Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [theme, setTheme] = useState('Light');
+  const [systemDark, setSystemDark] = useState(false);
+  useEffect(() => {
+    if (!studioEnabled) return;
+    const prefers = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const update = () => setSystemDark(!!prefers?.matches);
+    update();
+    prefers?.addEventListener?.('change', update);
+    const restoreAppearance = () => { try {
+      const value = localStorage.getItem('studio.appearance');
+      if (value === 'Dark' || value === 'System') setTheme(value);
+    } catch { /* Use the default appearance. */ } };
+    restoreAppearance();
+    return () => prefers?.removeEventListener?.('change', update);
+  }, []);
   const { keyboardOpen, bottomOffset } = useVisualViewportMetrics();
   const [destination, setDestination] = useState<NavigationState>({ builder: false });
   const report = useCallback((value: Destination) => setDestination(previous => ({ ...value,
     builderId: value.builder ? value.planId : previous.builderId === value.planId ? undefined : previous.builderId })), []);
   const auth = pathname === '/trainer2/auth' || pathname?.startsWith('/trainer2/auth/');
   const logging = destination.logging && /^\/trainer2\/dev\/executions\/[^/]+$/.test(pathname ?? '');
-  return <div className={styles.shell} data-trainer2-shell data-auth={auth || undefined}
+  return <div className={styles.shell} data-trainer2-shell data-theme={studioEnabled && (theme === 'Dark' || (theme === 'System' && systemDark)) ? 'Dark' : undefined} data-studio={studioEnabled || undefined} data-auth={auth || undefined}
     data-logging={logging || undefined} data-keyboard={keyboardOpen || undefined}>
     <DestinationContext.Provider value={report}>
       {!auth && !logging && <Suspense><Trainer2Navigation pathname={pathname} destination={destination} bottomOffset={bottomOffset} /></Suspense>}
+      {studioEnabled && auth && <label className="mx-auto flex max-w-lg items-center gap-4 px-8 pt-6">Appearance
+        <select className="min-h-11 rounded-lg border px-3" value={theme} onChange={event => {
+          const value = event.target.value;
+          setTheme(value);
+          try { localStorage.setItem('studio.appearance', value); } catch { /* Current tab only. */ }
+        }}>{['Light', 'Dark', 'System'].map(mode => <option key={mode}>{mode}</option>)}</select>
+      </label>}
       {children}
     </DestinationContext.Provider>
   </div>;
@@ -42,10 +65,11 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
   const items = [{ label: 'Training', href: training }, { label: 'Program', href: program },
     { label: 'Builder', href: `/trainer2/dev/drafts?view=builder${builderId ? `&planId=${encodeURIComponent(builderId)}` : ''}` }, { label: 'Settings', href: '/trainer2/auth' }];
   return <nav aria-label="Trainer2 navigation" className={styles.navigation} style={{ bottom: bottomOffset }}>
-      <span className={styles.brand}>Trainer</span>
+      <span className={styles.brand}>{studioEnabled && <span aria-hidden="true"><NavigationIcon label="Training" /></span>}
+        Trainer{studioEnabled && <sup>03</sup>}</span>
       {items.map(item => <Link key={item.label} href={item.href} prefetch={false} aria-current={active === item.label ? 'page' : undefined}
         onClick={event => { if (new URL(item.href, location.origin).href === location.href) event.preventDefault(); }}>
-        <NavigationIcon label={item.label} /><span>{item.label}</span>
+        <NavigationIcon label={studioEnabled && item.label === 'Training' ? 'Today' : item.label} /><span>{studioEnabled && item.label === 'Training' ? 'Today' : item.label}</span>
       </Link>)}
     </nav>;
 }
@@ -53,6 +77,7 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
 function NavigationIcon({ label }: { label: string }) {
   return <svg className={styles.navIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24"
     fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {label === 'Today' && <path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z" />}
     {label === 'Training' && <g fill="currentColor" stroke="none">
       <rect x="2" y="7" width="3" height="10" rx="1.5" /><rect x="5" y="4" width="3" height="16" rx="1.5" />
       <rect x="8" y="10.5" width="8" height="3" /><rect x="16" y="4" width="3" height="16" rx="1.5" />

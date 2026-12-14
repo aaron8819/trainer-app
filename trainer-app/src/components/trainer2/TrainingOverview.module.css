@@ -275,7 +275,7 @@
 .intro {justify-content:space-between;margin-bottom:20px}
 .intro h1 {font-size:40px;letter-spacing:-.05em;font-weight:680;line-height:1.17}
 .intro a {font-size:15px;font-weight:600;min-height:44px;flex-shrink:0}
-.progressPage {max-width:760px;margin:auto}
+
 .session .workoutPreview {gap:18px}
 .session .workoutPreview > div:first-child {display:block;padding:32px}
 .session .workoutPreview > div:first-child > svg {width:52%;top:0;right:0}
@@ -318,4 +318,48 @@
  .session .workoutPreview > div:first-child > svg {width:42%}
  .session .workoutPreview > div:first-child > .support {font-size:13px}
  .intro a {gap:2px;font-size:13px}
+}
+
+.screen[data-studio] :is(.programTitle,.pilotTitle) {display:block;position:relative;margin:0 0 24px}
+.screen[data-studio] :is(.programTitle,.pilotTitle) h1 {font-size:clamp(32px,4vw,40px);line-height:1.17;letter-spacing:-.05em;margin-top:6px}
+.screen[data-studio] .eyebrow {font-size:12px;font-weight:720;letter-spacing:.09em;color:var(--muted)}
+.returnLink {position:absolute;right:0;top:-12px;display:flex;align-items:center;min-height:44px;font-size:13px;font-weight:600}
+.screen[data-studio] .program,.report {display:grid;gap:18px;align-items:start;grid-template-columns:minmax(0,1fr)}
+.screen[data-studio] .programHero,.screen[data-studio] .program>section:last-child,.report>section {
+ background:var(--pilot-card);color:var(--ink);border:1px solid var(--line);padding:18px;border-radius:20px;min-width:0;overflow-wrap:anywhere
+}
+.screen[data-studio] .programHero {gap:0}
+.screen[data-studio] .programHero .support,.report p {font-size:15px;color:var(--muted);margin-top:6px}
+.screen[data-studio] .programHero>p.support {font-size:12px}
+.screen[data-studio] .programHero h2,.report :is(h2,h3) {font-size:20px;font-weight:680;letter-spacing:-.035em;margin:0}
+.screen[data-studio] .program .weeks {display:grid;gap:0;padding:0}
+.screen[data-studio] .weeks button {display:flex;align-items:center;justify-content:space-between;gap:6px;border:0;border-radius:12px;background:transparent;color:var(--ink);padding:10px;min-height:54px;font-size:15px}
+.screen[data-studio] .weeks button span {font-weight:450;font-size:14px}
+.screen[data-studio] .weeks button.selected {background:var(--pilot-soft);color:var(--ink)}
+.screen[data-studio] .programGrid {display:block}
+.screen[data-studio] .programWorkout {border-radius:0;border:0;border-bottom:1px solid var(--line);background:transparent}
+.screen[data-studio] .programWorkout .workoutSummary {padding:14px 25px 14px 4px;font-size:16px;background:transparent}
+.screen[data-studio] .programDisclosure {left:auto;right:6px;font-size:20px}
+.screen[data-studio] .programWorkoutMeta {color:var(--muted);font-size:13px;margin-top:3px}
+.screen[data-studio] .programWorkout .tag {background:var(--pilot-soft);color:var(--ink)}
+.reportCard>label,.reportCard>.row {display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:8px;flex-wrap:wrap}
+.reportCard select {max-width:100%;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+.reportCard>select {width:100%}
+.report .eyebrow {margin-top:0}
+.report summary {cursor:pointer;padding:12px 20px 12px 0;list-style:none;position:relative;border-top:1px solid var(--line)}
+.report summary::after {content:'+';position:absolute;right:4px;top:16px}
+.report details[open]>summary::after {content:'−'}
+.report summary>* {display:block}
+.report summary :is(small,span) {font-size:13px;color:var(--muted)}
+.signals,.switcher,.chart {display:flex;gap:6px;margin-block:14px}
+.report :is(.signals,.switcher) button {flex:1;min-width:0;padding:10px 0;background:var(--pilot-soft);color:var(--ink);font-size:12px;border:0;border-radius:14px}
+.report .signals b {display:block;font-size:24px}
+.report :is(.signals,.switcher) button[aria-pressed=true] {background:#18342c;color:#d4f67b}
+.chart {align-items:end;overflow-x:auto}
+.chart a {min-width:48px;text-align:center;font-size:13px}
+.chart i {display:block;background:light-dark(#285543,#d4f67b);border-radius:8px;margin:6px auto;width:32px}
+@media(min-width:800px){
+ .screen[data-studio] .program,.report {grid-template-columns:minmax(0,1.46fr) minmax(0,1fr);gap:24px}
+ .report>section:first-child,.report>button,.report>p {grid-column:1/-1}
+ .screen[data-studio] .programHero,.screen[data-studio] .program>section:last-child,.report>section {padding:24px;border-radius:24px}
 }

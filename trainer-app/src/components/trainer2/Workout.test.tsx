@@ -682,7 +682,7 @@ it('keeps program browsing read-only and session status visible before expansion
     })),
   };
   render(<TrainingOverview document={document} next={read} program onSelect={onSelect} />);
-  expect(screen.getByRole('heading', { name: process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? /^Week \d+ of \d+$/ : 'One clear plan.' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? /^\d+ weeks? of training$/ : 'One clear plan.' })).toBeVisible();
   expect(screen.getByText('Finished', { exact: true })).toBeVisible();
   expect(screen.getByText('Skipped', { exact: true })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: /^Week 2/ }));

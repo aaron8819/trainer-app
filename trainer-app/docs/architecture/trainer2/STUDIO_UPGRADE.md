@@ -6,6 +6,10 @@ The build-time setting `NEXT_PUBLIC_TRAINER_STUDIO=1` enables the integrated exp
 
 Studio uses Today, Train, Progress and Program for an active plan. The existing plan URL accepts `view=train` for workout preview and `view=progress` for the expanded progress report. Opening these views does not start a workout. Personal contains Builder, Settings and program history. The logger keeps load, reps and RIR together. Last time opens the existing history reader on demand. A dash means no comparison has been loaded for that set.
 
+Progress reads up to 20 finished sessions at a time through the authenticated execution reader. Additional pages require Load earlier workouts. The review uses the latest non-deload session per workout and compares matched planned sets in adjacent working weeks at equal loads. More, fewer and equal reps appear under Progress, Review and On plan. Baseline means there is no matching comparison. The exercise chart includes added working sets with positive reps and excludes missing RIR from the average. Selecting a chart column opens the saved session.
+
+Program lists saved weeks and their prescribed effort. Selecting a week changes the displayed workouts only.
+
 ## What changes
 
 [The parity audit](STUDIO_PARITY.md) records the baseline at 01b2634c. This revision adds the following features.

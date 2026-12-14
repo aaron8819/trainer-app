@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { validateExecutionRead, type NextWorkoutRead } from '@/lib/trainer2-contracts/execution';
 import { blockFindings, blockTimeline, summarizeSession, weekVolume, type BlockWeeks } from '@/lib/engine/trainer2/block-insights';
 import { exerciseTitle } from './exercise-title';
@@ -8,21 +8,29 @@ import { consecutiveHardSessions } from './studio-preferences';
 import { LocalDateTime } from './LocalDateTime';
 import styles from './TrainingOverview.module.css';
 
-type Props = { epoch?: number; groups: BlockWeeks; next: NextWorkoutRead; weekIndex: number };
+type Props = { report?: boolean; epoch?: number; groups: BlockWeeks; next: NextWorkoutRead; weekIndex: number };
 type Summary = ReturnType<typeof summarizeSession>;
 
-export function BlockInsights({ epoch, groups, next, weekIndex }: Props) {
+export function BlockInsights({ report, epoch, groups, next, weekIndex }: Props) {
   const [sessions, setSessions] = useState(new Map<string, Summary>());
   const [selected, select] = useState<number | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+
   const finished = next.occurrences.filter(row => row.status === 'Finished').reverse();
   const timeline = useMemo(() => blockTimeline(groups, sessions), [groups, sessions]);
-  if (!finished.length) return <p>Finish a workout to compare logged sets with your program.</p>;
+  const loadReport = useEffectEvent(() => { if (finished.length) void load(false); });
+  useEffect(() => {
+    if (report) loadReport();
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [report]);
+  if (!finished.length) return <p className={styles.card}>Finish a workout to compare logged sets with your program.</p>;
 
   // The same authenticated, verified read as the finished-workout page. No
-  // requests on mount, no persistent cache, and at most two concurrent reads.
+  // background loading on Today, no persistent cache, at most two concurrent reads.
   async function load(refresh: boolean) {
     if (request.current) return;
     const controller = new AbortController();
@@ -47,14 +55,15 @@ export function BlockInsights({ epoch, groups, next, weekIndex }: Props) {
       if (!controller.signal.aborted) { setSessions(updated); setState('idle'); }
     } catch {
       if (!controller.signal.aborted) { controller.abort(); setState('failed'); }
-    } finally { request.current = null; }
+    } finally { if (request.current === controller) request.current = null; }
   }
 
   const complete = sessions.size === finished.length;
   const index = selected ?? weekIndex;
   const volume = complete && groups[index] ? weekVolume(groups[index], sessions) : [];
   const findings = complete ? blockFindings(timeline) : [];
-  return <section className="my-4 grid gap-3" aria-label="Training insights">
+  return <section className={report ? styles.report : 'my-4 grid gap-3'} aria-label="Training insights">
+    {report && complete && state === 'idle' && <ProgressReview timeline={timeline} />}
     <button type="button" disabled={state === 'loading'} onClick={() => void load(complete)}>
       {state === 'loading' ? 'Reading results…' : complete ? 'Refresh results' :
         sessions.size ? 'Load earlier workouts' : 'Compare logged sets'}
@@ -64,6 +73,7 @@ export function BlockInsights({ epoch, groups, next, weekIndex }: Props) {
     {complete && state === 'idle' && <>
       {epoch !== undefined && consecutiveHardSessions(next.accountId, epoch, timeline.map(day => day.executionId)) &&
         <p className="rounded-lg border p-3">Your last two workouts were rated hard on this device. Review recovery and effort before increasing work.</p>}
+      <section className={report ? styles.reportCard : 'grid gap-3'}>
       <h3>Direct work</h3>
       <label>Training week
         <select className="ml-2 min-h-11 rounded-lg border px-2" value={index}
@@ -75,7 +85,10 @@ export function BlockInsights({ epoch, groups, next, weekIndex }: Props) {
       {volume.map(([muscle, { logged, planned }]) =>
         <div className={styles.row} key={muscle}><strong>{muscle}</strong><span>{logged} / {planned}</span></div>)}
       {!volume.length && <p>No working sets this week.</p>}
+      </section>
+      {report && <ExerciseTrend timeline={timeline} />}
       <History timeline={timeline} />
+      <section className={report ? styles.reportCard : 'grid gap-3'}>
       <h3>Next block</h3>
       <p className={styles.support}>Latest comparable working weeks by workout, excluding deloads. Advice only. No changes to your program.</p>
       {!findings.length && <p>Compare two consecutive weeks with matching planned sets, recorded loads, reps and RIR.</p>}
@@ -87,6 +100,7 @@ export function BlockInsights({ epoch, groups, next, weekIndex }: Props) {
             href={'/trainer2/dev/executions/' + encodeURIComponent(id)}>Week {row.week - 1 + i} results</a>)}
         </div>
       </details>)}
+      </section>
     </>}
   </section>;
 }
@@ -123,5 +137,80 @@ function History({ timeline }: { timeline: ReturnType<typeof blockTimeline> }) {
       </div>)}
       <a className={styles.textLink} href={'/trainer2/dev/executions/' + encodeURIComponent(session.executionId)}>Review all sets</a>
     </details>)}
+  </section>;
+}
+
+type Timeline = ReturnType<typeof blockTimeline>;
+const signals = ['Progress', 'Review', 'On plan', 'Baseline'] as const;
+
+function ProgressReview({ timeline }: { timeline: Timeline }) {
+  const [choice, choose] = useState<number | null>(null);
+  const seen = new Set<string>();
+  const rows = timeline.flatMap(day => {
+    const key = day.slotKey ?? day.id;
+    if (day.deload || seen.has(key)) return [];
+    seen.add(key);
+    return day.lifts.filter(lift => lift.logged).map(lift => {
+      const delta = lift.reps && lift.reps[1] - lift.reps[0];
+      const signal = delta === null ? 3 : delta > 0 ? 0 : delta < 0 ? 1 : 2;
+      return { day, lift, signal };
+    });
+  });
+  const counts = signals.map((_, i) => rows.filter(row => row.signal === i).length);
+  const selected = choice ?? counts.findIndex(Boolean);
+  return <section className={styles.reportCard}>
+    <p className={styles.eyebrow}>Block review · {rows.length} exercises by workout</p>
+    <h2>What changed?</h2>
+    <p>Latest working session for each workout. Compare planned reps at the same load. Extra sets and deloads stay separate.</p>
+    <div className={styles.signals}>{signals.map((label, i) =>
+      <button key={label} disabled={!counts[i]} aria-pressed={selected === i} onClick={() => choose(i)}>
+        <b>{counts[i]}</b>{label}
+      </button>)}</div>
+    {!rows.length && <p>No working sets to compare yet.</p>}
+    {rows.filter(row => row.signal === selected).map(({ day, lift }) =>
+      <details key={day.id + lift.position.id}>
+        <summary><small>{day.slot} · W{day.week}</small><strong>{exerciseTitle(lift.position.exercise)}</strong>
+          <span>{lift.reps ? lift.reps[0] + ' → ' + lift.reps[1] + ' reps' : lift.reason}</span></summary>
+        {lift.advice && <p>{lift.advice}</p>}
+        <a className={styles.textLink} href={'/trainer2/dev/executions/' + encodeURIComponent(day.executionId)}>Open {day.slot} · Week {day.week} →</a>
+      </details>)}
+  </section>;
+}
+
+function ExerciseTrend({ timeline }: { timeline: Timeline }) {
+  const [picked, pick] = useState('');
+  const [effort, toggle] = useState(false);
+  const lifts = timeline.slice().reverse().flatMap(day => day.lifts.flatMap(lift => {
+    const ex = lift.position.exercise;
+    if (!lift.logged || ex.kind !== 'catalogSnapshot') return [];
+    const key = JSON.stringify([ex.catalogId, ex.catalogVersion, ex.variation, ex.convention, ex.repBasis, ex.equipmentSetup]);
+    return [{ day, lift, key, label: exerciseTitle(ex) }];
+  }));
+  const options = new Map(lifts.map(item => [item.key, item.label]));
+  if (!options.size) return null;
+  const current = picked || lifts[0].key;
+  const points = timeline.slice().reverse().flatMap(day => {
+    const results = lifts.filter(item => item.key === current && item.day === day)
+      .flatMap(item => item.lift.sets.flatMap(set => set.result?.reps?.value ? [set.result] : []));
+    const values = results.flatMap(result => effort ? result.rir === null ? [] : [Number(result.rir)] : [result.reps!.value]);
+    if (!values.length) return [];
+    const sum = values.reduce((total, n) => total + n, 0);
+    return [{ day, value: effort ? Math.round(10 * sum / values.length) / 10 : sum }];
+  });
+  const max = Math.max(1, ...points.map(p => p.value));
+  return <section className={styles.reportCard}>
+    <h2>{effort ? 'Average RIR' : 'Reps'} by session</h2>
+    <select aria-label="Exercise" value={current} onChange={event => pick(event.target.value)}>
+      {[...options].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </select>
+    <div className={styles.switcher}>{['Reps', 'Effort'].map((label, i) =>
+      <button key={label} aria-pressed={effort === !!i} onClick={() => toggle(!!i)}>{label}</button>)}</div>
+    <p>{effort ? 'Average recorded reps in reserve. Lower values mean more effort.' : 'Working reps, including added sets. Loads can vary.'}</p>
+    <div className={styles.chart}>{points.map(({ day, value }) =>
+      <a key={day.id} href={'/trainer2/dev/executions/' + encodeURIComponent(day.executionId)} aria-label={day.slot + ' week ' + day.week + ' · ' + value + (effort ? ' RIR' : ' reps')}>
+        <strong>{value}</strong><i style={{ height: Math.max(3, value / max * 130) }} />W{day.week}
+      </a>)}
+      {!points.length && <p>No recorded RIR for this exercise.</p>}
+    </div>
   </section>;
 }

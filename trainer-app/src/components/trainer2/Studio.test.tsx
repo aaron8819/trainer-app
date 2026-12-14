@@ -2,6 +2,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createHypertrophyPlan } from '@/lib/engine/trainer2/plan-builder';
+import { SessionReflection, OpeningLoads } from './StudioPreferences';
+import { consecutiveHardSessions, openingKey, readOpening, setupKey } from './studio-preferences';
+import { WorkoutClock, toggleClock, runningClock } from './WorkoutClock';
+import { recordRest } from './rest-state';
 import { WorkoutCoach } from './WorkoutCoach';
 import { SessionReview } from './SessionReview';
 import type { ExecutionRead, NextWorkoutRead } from '@/lib/trainer2-contracts/execution';
@@ -76,4 +80,53 @@ it('reads coach evidence on demand and rejects mismatched assignments without is
   expect(await screen.findByText(/Comparison unavailable/)).toBeVisible();
   expect(fetcher).toHaveBeenCalledExactlyOnceWith('/api/trainer2/executions/' + executionId +
     '/history?view=coach&positionId=' + positionId, { signal: expect.anything(), cache: 'no-store' });
+});
+
+it('binds openings to account, ownership, target and amendment without a write command', () => {
+  const workout = createHypertrophyPlan().occurrences[0];
+  const p = workout.positions[0];
+  const next = { accountId: 'test', revisionId: 'r' } as NextWorkoutRead;
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  render(<OpeningLoads next={next} epoch={2} workout={workout} />);
+  fireEvent.click(screen.getByText('Choose starting weights'));
+  fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: '135' } });
+  fireEvent.click(screen.getByText('Choose load'));
+  const key = openingKey('test', 2, 'r', null, p);
+  expect(readOpening(key, p)).toBe('135');
+  expect(readOpening(openingKey('test', 2, 'r', { version: 1 }, p), p)).toBe('');
+  expect(readOpening(openingKey('test', 3, 'r', null, p), p)).toBe('');
+  expect(setupKey('test', 2, p)).not.toBe(setupKey('other', 2, p));
+  p.targets[0].reps.min++;
+  expect(readOpening(openingKey('test', 2, 'r', null, p), p)).toBe('');
+  expect(fetcher).not.toHaveBeenCalled();
+  sessionStorage.clear();
+});
+
+it('keeps hard ratings device-local and requires adjacent finished sessions', () => {
+  for (const id of ['a','b']) {
+    const view = render(<SessionReflection account="owner" epoch={3} id={id} />);
+    fireEvent.click(screen.getByText('Hard'));
+    fireEvent.click(screen.getByText('Save reflection'));
+    view.unmount();
+  }
+  expect(consecutiveHardSessions('owner', 3, ['a','b'])).toBe(true);
+  expect(consecutiveHardSessions('owner', 3, ['a','x','b'])).toBe(false);
+  expect(consecutiveHardSessions('owner', 4, ['a','b'])).toBe(false);
+  localStorage.clear();
+});
+
+it('freezes remaining rest, honors off, and never restarts on an exact replay', () => {
+  const row = { version: 1, actionId: 'first', result: {}, recordedAt: new Date(0).toISOString() } as Parameters<typeof recordRest>[1];
+  const rest = recordRest(null, row, true, 1000, 60);
+  const paused = toggleClock(runningClock, rest, 21000);
+  const resumed = toggleClock(paused.clock, paused.rest, 51000);
+  expect(resumed.rest?.deadline).toBe(91000);
+  expect(resumed.clock.excluded).toBe(30000);
+  const newer = { ...rest!, event: 'other' };
+  expect(toggleClock(paused.clock, rest, 51000, newer).rest).toBe(newer);
+  render(<WorkoutClock started={new Date(1000).toISOString()} clock={{ ...resumed.clock, pausedAt: 61000 }} onToggle={() => {}} />);
+  expect(screen.getByText('Paused · 0:30')).toBeTruthy();
+  expect(recordRest(resumed.rest, row, true, 53000)).toBe(resumed.rest);
+  expect(recordRest(null, row, true, 1000, 0)?.deadline).toBe(1000);
 });

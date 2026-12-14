@@ -25,7 +25,8 @@ export function coachingGoal(execution: ExecutionRead, evidence: CoachingEvidenc
     const target = position.targets.find(other => other.id === t.sourceTargetId);
     return target?.required && target.classification === 'working' ? [{ target, id: t.id }] : [];
   });
-  const advice = (title: string, detail: string, load?: Load, reps?: number[]) => ({ title, detail, load, reps });
+  const advice = (title: string, detail: string, load?: Load, reps?: number[],
+    increment: 'none' | 'choose' | 'applied' = 'none') => ({ title, detail, load, reps, increment });
   const baseline = advice('Set a baseline', 'Use the planned range and record reps, load and RIR for each working set.');
   const first = planned[0]?.target;
   if (!first || evidence.deload === null || first.rir === null) return baseline;
@@ -90,12 +91,12 @@ export function coachingGoal(execution: ExecutionRead, evidence: CoachingEvidenc
       return hold('Top of the range reached. Confirm it at the planned effort next time.');
     if (previous.unit !== 'lb') return hold('The original measurement uses a different unit. Confirm the available load before increasing.');
     if (!step || !Number.isFinite(step) || step <= 0 || step > 100)
-      return hold('Top of the range twice. Confirm an available equipment increment in pounds before changing load.');
+      return advice('Repeat the load', 'Top of the range twice. Confirm an available increment.', previous, undefined, 'choose');
     const amount = Number(previous.value) + (previous.kind === 'assistance' ? -step : step);
-    if (amount < 0 || amount > 9999) return hold('This increment is outside the available range.');
+    if (amount < 0 || amount > 9999) return advice('Repeat the load', 'Choose a smaller increment.', previous, undefined, 'choose');
     return advice(previous.kind === 'assistance' ? 'Try less assistance' : 'Try one increment',
       'Two workouts reached the top of the range. Start at ' + min + ' reps with ' + effort + ' RIR.',
-      { ...previous, value: String(Number(amount.toFixed(6))) });
+      { ...previous, value: String(Number(amount.toFixed(6))) }, undefined, 'applied');
   }
   if (older && older.total === prior.total && prior.total === last.total &&
       older.reserve === prior.reserve && prior.reserve === last.reserve)

@@ -5,11 +5,11 @@ import { coachingGoal } from '@/lib/engine/trainer2/coaching';
 import { loadLabel } from './pound-display';
 import { type Rack, platePlan } from './plate-math';
 
-export function WorkoutCoach({ execution, positionId, rack }: { rack: Rack; execution: ExecutionRead; positionId: string }) {
+export function WorkoutCoach({ execution, positionId, rack, increment }: { increment?: string; rack: Rack; execution: ExecutionRead; positionId: string }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<CoachingEvidence | null>(null);
   const [failed, setFailed] = useState(false);
-  const [step, setStep] = useState('');
+  const [step, setStep] = useState(increment ?? '');
   const { executionId } = execution;
   useEffect(() => {
     if (!open) return;
@@ -29,7 +29,7 @@ export function WorkoutCoach({ execution, positionId, rack }: { rack: Rack; exec
 
   const goal = data && coachingGoal(execution, data, Number(step));
   const bar = goal?.load?.kind === 'externalLoad' && goal.load.convention === 'barbellTotal' && goal.load.unit === 'lb';
-  const unbuildable = bar && goal.title === 'Try one increment' && goal.load && 'value' in goal.load &&
+  const unbuildable = bar && goal.increment === 'applied' && goal.load && 'value' in goal.load &&
     !platePlan(Number(goal.load.value), rack)?.exact;
   return <details className="mt-2 rounded-xl bg-[#18342c] px-3 text-white" onToggle={event => {
     setData(null);
@@ -48,7 +48,7 @@ export function WorkoutCoach({ execution, positionId, rack }: { rack: Rack; exec
               {goal.reps && <p>Rep targets by set · {goal.reps.join(' / ')}</p>}
             </>}
           </div>
-          {data && data.exposures.length >= 2 && goal.load && goal.load.kind !== 'bodyweight' && goal.load.unit === 'lb' &&
+          {goal.increment !== 'none' &&
             <label className="mt-2 block">Available increment
               <select className="ml-2 min-h-11 rounded-lg bg-white px-2 text-black" value={step} onChange={e => setStep(e.target.value)}>
                 <option value="">Choose</option>

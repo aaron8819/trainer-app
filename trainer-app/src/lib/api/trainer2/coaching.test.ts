@@ -51,6 +51,8 @@ async function fixture(gap = false) {
 it('checks adjacent finished slots and an explicit increment before suggesting more weight', async () => {
   const { current, evidence, goal } = await fixture();
   expect(goal()?.load).toMatchObject({ value: '105' });
+  expect(goal()?.increment).toBe('applied');
+  expect(coachingGoal(current, evidence)?.increment).toBe('choose');
   expect(coachingGoal(current, evidence)?.title).toBe('Repeat the load');
   evidence.exposures[0].sets[1].result = null;
   expect(goal()?.title).toBe('Set a baseline');
@@ -72,6 +74,7 @@ it('honors deloads, unknown effort, changed targets and mixed loads', async () =
   set.result!.rir = null;
   expect(goal()?.title).toBe('Set a baseline');
   set.result!.rir = '1';
+  expect(goal()?.increment).toBe('none');
   expect(goal()?.title).toBe('Repeat the load');
   set.result!.rir = '2';
   set.target.reps.max++;

@@ -83,3 +83,45 @@
   .shell[data-studio] .navigation a[aria-current]::after { display: none; }
 }
 @media (min-width: 980px) { .shell[data-studio][data-logging] > main { max-width: 1110px; } }
+
+.shell[data-theme="Dark"] { color-scheme: dark; }
+.shell[data-theme="Dark"] {
+  --studio-page: light-dark(#f6f6f0, #101d19);
+  --studio-card: light-dark(#fff, #20352e);
+  --studio-text: light-dark(#18342c, #f2f8ef);
+  color: var(--studio-text);
+  background: var(--studio-page);
+}
+.shell[data-theme="Dark"] :is(main, [data-studio]) {
+  --ink: var(--studio-text);
+  --line: light-dark(#dae4da, #52675c);
+  --muted: light-dark(#52665b, #c2d5cc);
+  color: var(--studio-text);
+  background: var(--studio-page);
+}
+.shell[data-theme="Dark"] :is(section, article, details, dialog, textarea, select, input, .navigation) {
+  background-color: var(--studio-card);
+  color: var(--studio-text);
+  border-color: light-dark(#d4ded3, #51675e);
+}
+.shell[data-theme="Dark"] :is(button, a, summary, label, [class*="text-slate"], [class*="text-teal"]) {
+  color: var(--studio-text);
+}
+.shell[data-theme="Dark"] :is(button, .navigation a) {
+  background-color: var(--studio-card);
+  border-color: light-dark(#bad0bf,#617568);
+}
+.shell[data-theme="Dark"] :is([aria-current="page"],button[aria-pressed="true"],button[type="submit"]) {
+  background: #d4f67b;
+  color: #18342c;
+}
+
+.shell[data-theme="Dark"] :is([class*="bg-white"],[class*="bg-slate-"],[class*="bg-green-50"],[class*="bg-teal-50"],[class*="valueControl"],[class*="valueReadout"],[class*="choice"],[class*="previewExercises"]) {
+  background-color:#20352e;
+  color:#f2f8ef;
+}
+.shell[data-theme="Dark"] :is([class*="hero"], [class*="programHero"], [class*="target"], [class*="step"], [class*="status"], [class*="muted"]) {
+  background-color:#264337;
+  color:#f2f8ef;
+}
+.shell[data-theme="Dark"] .navigation a[aria-current] { background:#d4f67b; color:#18342c; }

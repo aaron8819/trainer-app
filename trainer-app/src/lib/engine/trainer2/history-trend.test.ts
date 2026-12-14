@@ -8,8 +8,8 @@ function session(reps: number, value = '100'): ExerciseHistoryRead['sessions'][n
       measurement: { kind: 'externalLoad', convention: 'barbellTotal', unit: 'lb', value, zeroMeaning: 'notAllowed' } } }] };
 }
 it('reads newest first and presents the trend chronologically', () => {
-  expect(historyTrend([session(9), session(8)])).toMatchObject({ label: 'Improving', detail: '+1 rep · same effort' });
-  expect(historyTrend([session(7), session(8), session(9)])?.label).toBe('Reps down twice');
+  expect(historyTrend([session(9), session(8)])).toMatchObject({ label: 'More reps or reserve', detail: '+1 rep · same effort' });
+  expect(historyTrend([session(7), session(8), session(9)])?.label).toBe('Lower rep counts');
 });
 it('stops at an incomparable result without jumping to an older match', () => {
   const missing = session(8);

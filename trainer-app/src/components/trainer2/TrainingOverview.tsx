@@ -70,8 +70,8 @@ export function PlannedWorkout({ workout, design = false, hideLoad = false, prog
     </li>)}</ul></section>;
 }
 
-export function TrainingOverview({ document, next, program = false, selectedId, onSelect, locked = false, preview, advancement }: {
-  document: DraftDocument; next: NextWorkoutRead; program?: boolean; selectedId?: string; onSelect?: (id: string) => void; locked?: boolean;
+export function TrainingOverview({ epoch, document, next, program = false, selectedId, onSelect, locked = false, preview, advancement }: {
+  epoch?: number; document: DraftDocument; next: NextWorkoutRead; program?: boolean; selectedId?: string; onSelect?: (id: string) => void; locked?: boolean;
   preview?: ReactNode; advancement?: ReactNode;
 }) {
   const groups = orderedWorkoutGroups(document);
@@ -148,7 +148,7 @@ export function TrainingOverview({ document, next, program = false, selectedId, 
           })}
           {document.builder && <Link className={styles.textLink}
             href={'/trainer2/dev/drafts?view=builder&fromPlan=' + encodeURIComponent(next.planId)}>Plan next block</Link>}
-          <BlockInsights key={[next.accountId, next.planId, next.revisionId, next.acceptedSequence].join(':')}
+          <BlockInsights epoch={epoch} key={[next.accountId, next.planId, next.revisionId, next.acceptedSequence].join(':')}
             groups={groups} next={next} weekIndex={weekIndex} />
           <Link className={styles.textLink} href="/trainer2?view=program">Review previous programs</Link>
         </details>}

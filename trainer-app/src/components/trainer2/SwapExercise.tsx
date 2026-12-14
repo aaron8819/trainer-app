@@ -1,5 +1,7 @@
 'use client';
 
+import { studioEnabled } from './studio';
+import { studioKey } from './studio-preferences';
 import { exerciseTitle } from './exercise-title';
 import { executionPositions, originalPositions } from '@/lib/engine/trainer2/execution-targets';
 import { useEffect, useRef, useState } from 'react';
@@ -28,6 +30,19 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
   const owned = executionPositions(execution).find(p => p.id === positionId)!;
   const original = originalPositions(execution).find(p => p.id === owned.displayPositionId)!;
   const effective = effectiveOccurrence(execution).positions.find(p => p.id === original.id)!;
+  const preference = studioEnabled && 'sourceKey' in original && original.sourceKey && original.exercise.kind === 'catalogSnapshot'
+    ? studioKey(execution.initial.accountId, ownershipEpoch, JSON.stringify(['swap', execution.initial.revisionId,
+        execution.initial.occurrence.workoutKey, original.sourceKey, original.exercise.catalogId])) : '';
+  const [preferred, prefer] = useState('');
+  function remember(id: string) {
+    try {
+      if (id) localStorage.setItem(preference, id);
+      else localStorage.removeItem(preference);
+      prefer(id);
+      setMessage(id ? 'Saved as a suggestion on this device. Future swaps still require confirmation.' : 'Suggestion cleared.');
+    } catch { setMessage('Could not save this preference.'); }
+  }
+  const suggestion = library.find(e => e.selectable && e.catalogId === preferred);
   const equipmentOptions = [...new Set(library.flatMap(e => e.equipment))].sort();
   const entries = swapOptions(effective.exercise.kind === 'catalogSnapshot' ?
     effective.exercise.catalogId : undefined, query, equipment);
@@ -113,6 +128,9 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
       expected: { contentHash: preview.contentHash, assignment: preview.assignment, instructionEpoch: preview.instructionEpoch, effectiveHash: preview.effectiveHash } }));
   }
   function showPicker() {
+    if (preference) {
+      try { prefer(localStorage.getItem(preference) ?? ''); } catch { prefer(''); }
+    }
     try { for (const target of owned.targets) {
       const raw = sessionStorage.getItem(`trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`);
       if (raw && JSON.parse(raw).pending) { setMessage('Resolve the pending set save or skip before swapping.'); return; }
@@ -130,6 +148,17 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
       <label className="block text-sm">Equipment<select className="my-2 min-h-11 w-full rounded-lg border p-2" value={equipment} onChange={e => setEquipment(e.target.value)}><option value="">All equipment</option>{equipmentOptions.map(e => <option key={e}>{e}</option>)}</select></label>
       {currentAssignment(execution, positionId).version > 0 && <button className={control} disabled={busy || !!pending} onClick={() => void choose({ restoreOriginal: true })}>Return to original</button>}
       <h3 className="my-2 font-semibold">{query ? 'Library results' : 'Similar exercises first'}</h3>
+      {preference && suggestion && <div className="rounded-lg border p-2">
+        <p>Preferred for this workout slot · {suggestion.name}</p>
+        {effective.exercise.kind === 'catalogSnapshot' && effective.exercise.catalogId !== preferred &&
+          <button type="button" className={control} disabled={busy || !!pending}
+            onClick={() => void choose({ restoreOriginal: false, catalogId: preferred })}>Preview preferred swap</button>}
+        <button type="button" disabled={busy || !!pending} className={control} onClick={() => remember('')}>Forget preference</button>
+      </div>}
+      {preference && previewRecording && !preview?.content.restoreOriginal && previewRecording.catalogId !== preferred &&
+        <button type="button" className={control} disabled={busy || !!pending} onClick={() => remember(previewRecording.catalogId)}>
+          Suggest {previewRecording.name} in future weeks on this device
+        </button>}
       <ul className="max-h-64 overflow-y-auto">{entries.map(e => <li key={e.catalogId} className="border-b py-2"><button className="min-h-11 w-full text-left disabled:text-slate-500" disabled={!e.selectable || busy || !!pending} onClick={() => void choose({ restoreOriginal: false, catalogId: e.catalogId })}><span className="block w-full"><span className="block">{exerciseTitle(e)}</span><span className="block text-xs">{e.equipment.join(' · ')} · {e.entry ? recordingSubtitle(e.entry) : unavailableRecordingCopy(e.unavailableReason)}</span></span></button></li>)}</ul>
       {preview && <section className="my-3 rounded-lg border p-3"><h3 className="font-semibold">Preview · {exerciseTitle(preview.content.exercise)}</h3>{previewRecording && <><p className="text-sm">{recordingSubtitle(previewRecording)}</p>{recordingTip(previewRecording) && <p className="text-sm text-slate-600">{recordingTip(previewRecording)}</p>}</>}{preview.targetsChanged && <p>Rep targets change for this exercise.</p>}<ol>{preview.content.targets.map((t,i) => <li key={t.id} className="text-sm">Set {i+1} · {targetLabel(t)}</li>)}</ol><p className="text-sm">{preview.suggestedLoad === null ? 'Weight left blank for manual entry.' : `${preview.suggestedLoad} lb suggested`}</p><p className="text-sm">{original.role ?? 'Exercise'} · rest {original.role === 'Main lift' ? 180 : 120} seconds. Current timer continues.</p><button className={`${control} mt-3 bg-black text-white`} disabled={busy || !!pending} onClick={confirm}>Confirm swap</button></section>}
       {message && <p role="status" className="my-2">{message}</p>}

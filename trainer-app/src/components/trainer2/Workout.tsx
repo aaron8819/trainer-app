@@ -2,6 +2,7 @@
 
 import { StudioIron } from './StudioIron';
 import { studioEnabled } from './studio';
+import { OpeningLoads, SessionReflection } from './StudioPreferences';
 import { SessionReview } from './SessionReview';
 import { PendingExerciseAmendment } from './PendingExerciseAmendment';
 import { exerciseTitle } from './exercise-title';
@@ -189,7 +190,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
         {' '}Finished <LocalDateTime value={execution.finish.finishedAt} />.
         {' '}Later correction times appear in result history.
       </p>}
-      {studioEnabled && execution.lifecycle === 'Finished' && <SessionReview execution={execution} />}
+      {studioEnabled && execution.lifecycle === 'Finished' && <><SessionReview execution={execution} /><SessionReflection key={execution.executionId} account={accountId} epoch={ownershipEpoch} id={execution.executionId} /></>}
       {execution.lifecycle === 'Finished' && <ExerciseSwapHistory execution={execution} />}
       {execution.lifecycle === 'Finished' && execution.initial.occurrence.positions.map(p => { const changed = effectiveOccurrence(execution).positions.find(e => e.id === p.id)!; return execution.swaps?.some(s => s.positionId === executionPositions(execution).find(o => o.sourcePositionId === p.id)?.id) ? <p key={p.id}>{exerciseTitle(changed.exercise)} · originally {exerciseTitle(p.exercise)}</p> : null; })}<p className="font-medium text-teal-800">{execution.initial.stage.name} · {effortSummary(effectiveOccurrence(execution))}</p><a className="inline-block min-h-11 py-2 text-sm text-teal-800 underline" href={trainingUrl(execution.initial.planId)}>Back to training</a>
 
@@ -243,13 +244,15 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
         {document && previewMessage && <p role="status" className={styles.previewFeedback}>{previewMessage}</p>}
         {!document && message === '' && !previewWorkout && <p className={styles.support}>Program complete. Saved workouts remain available for review.</p>}
         </Hero>
+        {studioEnabled && eligible && !next.execution && !pending && previewWorkout &&
+          <OpeningLoads next={next} epoch={ownershipEpoch} workout={previewWorkout} />}
         {previewWorkout && <PlannedWorkout workout={previewWorkout} design={!!document} hideLoad />}
       </div>;
       const advancement = <AdvanceWeek key={`advance:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch}
         blocked={busy || failed || !!pending || amendmentLocked || (!program && skipLocked)} onLock={setAdvanceLocked} refresh={async () => {
           const value = await load(); if (!value || !('occurrences' in value)) throw new Error('Plan read failed'); return value;
         }} />;
-      return document ? <TrainingOverview document={effectiveDocument!} next={next} program={program} selectedId={selectedId ?? undefined}
+      return document ? <TrainingOverview epoch={ownershipEpoch} document={effectiveDocument!} next={next} program={program} selectedId={selectedId ?? undefined}
         locked={busy || !!pending || failed || skipLocked} onSelect={setSelectedId} preview={preview} advancement={advancement} /> :
         <>{!program && preview}{advancement}</>;
     })()}

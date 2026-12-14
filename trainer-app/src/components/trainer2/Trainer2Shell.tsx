@@ -18,16 +18,38 @@ export function useTrainer2Destination(planId: string | undefined, builder = fal
 
 export function Trainer2Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [theme, setTheme] = useState('Light');
+  const [systemDark, setSystemDark] = useState(false);
+  useEffect(() => {
+    if (!studioEnabled) return;
+    const prefers = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const update = () => setSystemDark(!!prefers?.matches);
+    update();
+    prefers?.addEventListener?.('change', update);
+    const restoreAppearance = () => { try {
+      const value = localStorage.getItem('studio.appearance');
+      if (value === 'Dark' || value === 'System') setTheme(value);
+    } catch { /* Use the default appearance. */ } };
+    restoreAppearance();
+    return () => prefers?.removeEventListener?.('change', update);
+  }, []);
   const { keyboardOpen, bottomOffset } = useVisualViewportMetrics();
   const [destination, setDestination] = useState<NavigationState>({ builder: false });
   const report = useCallback((value: Destination) => setDestination(previous => ({ ...value,
     builderId: value.builder ? value.planId : previous.builderId === value.planId ? undefined : previous.builderId })), []);
   const auth = pathname === '/trainer2/auth' || pathname?.startsWith('/trainer2/auth/');
   const logging = destination.logging && /^\/trainer2\/dev\/executions\/[^/]+$/.test(pathname ?? '');
-  return <div className={styles.shell} data-trainer2-shell data-studio={studioEnabled || undefined} data-auth={auth || undefined}
+  return <div className={styles.shell} data-trainer2-shell data-theme={studioEnabled && (theme === 'Dark' || (theme === 'System' && systemDark)) ? 'Dark' : undefined} data-studio={studioEnabled || undefined} data-auth={auth || undefined}
     data-logging={logging || undefined} data-keyboard={keyboardOpen || undefined}>
     <DestinationContext.Provider value={report}>
       {!auth && !logging && <Suspense><Trainer2Navigation pathname={pathname} destination={destination} bottomOffset={bottomOffset} /></Suspense>}
+      {studioEnabled && auth && <label className="mx-auto flex max-w-lg items-center gap-4 px-8 pt-6">Appearance
+        <select className="min-h-11 rounded-lg border px-3" value={theme} onChange={event => {
+          const value = event.target.value;
+          setTheme(value);
+          try { localStorage.setItem('studio.appearance', value); } catch { /* Current tab only. */ }
+        }}>{['Light', 'Dark', 'System'].map(mode => <option key={mode}>{mode}</option>)}</select>
+      </label>}
       {children}
     </DestinationContext.Provider>
   </div>;

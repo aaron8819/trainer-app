@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { validateExecutionRead, type NextWorkoutRead } from '@/lib/trainer2-contracts/execution';
 import { blockFindings, blockTimeline, summarizeSession, weekVolume, type BlockWeeks } from '@/lib/engine/trainer2/block-insights';
 import { exerciseTitle } from './exercise-title';
+import { consecutiveHardSessions } from './studio-preferences';
 import { LocalDateTime } from './LocalDateTime';
 import styles from './TrainingOverview.module.css';
 
-type Props = { groups: BlockWeeks; next: NextWorkoutRead; weekIndex: number };
+type Props = { epoch?: number; groups: BlockWeeks; next: NextWorkoutRead; weekIndex: number };
 type Summary = ReturnType<typeof summarizeSession>;
 
-export function BlockInsights({ groups, next, weekIndex }: Props) {
+export function BlockInsights({ epoch, groups, next, weekIndex }: Props) {
   const [sessions, setSessions] = useState(new Map<string, Summary>());
   const [selected, select] = useState<number | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
@@ -61,6 +62,8 @@ export function BlockInsights({ groups, next, weekIndex }: Props) {
     {state === 'failed' && <p role="alert">Results unavailable. Try again to load the latest corrections.</p>}
     {!complete && finished.length > 20 && <p>{sessions.size} of {finished.length} finished workouts loaded. Load all to compare.</p>}
     {complete && state === 'idle' && <>
+      {epoch !== undefined && consecutiveHardSessions(next.accountId, epoch, timeline.map(day => day.executionId)) &&
+        <p className="rounded-lg border p-3">Your last two workouts were rated hard on this device. Review recovery and effort before increasing work.</p>}
       <h3>Direct work</h3>
       <label>Training week
         <select className="ml-2 min-h-11 rounded-lg border px-2" value={index}

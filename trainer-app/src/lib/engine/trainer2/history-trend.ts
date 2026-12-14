@@ -24,7 +24,7 @@ export function historyTrend(sessions: ExerciseHistoryRead['sessions']) {
   if(rows.length===3&&rows.every(r=>r.reps===last.reps&&r.rir===last.rir))
     return {rows,label:'Steady ×3',detail};
   if(rows.length===3&&rows[0].reps>prior.reps&&delta<0)
-    return {rows,label:'Reps down twice',detail};
-  if(delta>=0&&effort>=0&&(delta||effort))return {rows,label:'Improving',detail};
+    return {rows,label:'Lower rep counts',detail};
+  if(delta>=0&&effort>=0&&(delta||effort))return {rows,label:'More reps or reserve',detail};
   return {rows,label:effort<0?'Higher effort':delta<0?'Fewer reps':'Steady',detail};
 }

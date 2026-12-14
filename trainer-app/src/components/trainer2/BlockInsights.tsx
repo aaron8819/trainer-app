@@ -159,7 +159,7 @@ function ProgressReview({ timeline }: { timeline: Timeline }) {
   const counts = signals.map((_, i) => rows.filter(row => row.signal === i).length);
   const selected = choice ?? counts.findIndex(Boolean);
   return <section className={styles.reportCard}>
-    <p className={styles.eyebrow}>Block review · {rows.length} exercises by workout</p>
+    <p className={styles.eyebrow}>Block review · {rows.length} {rows.length === 1 ? 'exercise' : 'exercises'} by workout</p>
     <h2>What changed?</h2>
     <p>Latest working session for each workout. Compare planned reps at the same load. Extra sets and deloads stay separate.</p>
     <div className={styles.signals}>{signals.map((label, i) =>

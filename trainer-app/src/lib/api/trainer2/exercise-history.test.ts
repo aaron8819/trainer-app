@@ -115,3 +115,56 @@ it.each(['legacy', 'plate-optional'] as const)('shows sets performed on the %s b
   mocks.read.mockResolvedValueOnce(deadliftQuery).mockResolvedValueOnce(swapped);
   expect((await readExerciseHistory(tx, principal, deadliftQuery.executionId, deadliftQuery.initial.positions[0].id))?.sessions).toEqual([]);
 });
+
+it.each(['same row', 'different plan', 'different key', 'different setup'] as const)(
+  'checks custom calf history and starting load for %s', async scenario => {
+    const planId = randomUUID();
+    const position = { ...createHypertrophyPlan().occurrences[0].positions[0], sourceKey: randomUUID(),
+      exercise: { kind: 'authoredDescription', name: 'Standing calf raise (machine/load to calibrate)', variation: '' } as const };
+    position.targets = position.targets.map(t => ({ ...t, measurement: null }));
+    const sourcePosition = { ...position, id: randomUUID(), sourceKey: scenario === 'different key' ? randomUUID() : position.sourceKey };
+    const result: PerformedResult = { reps: { value: 15, basis: 'total' }, rir: '3',
+      measurement: { kind: 'externalLoad', convention: 'smithPlatesTotal', unit: 'lb', value: '130', zeroMeaning: 'validZero' } };
+    const different: PerformedResult = { ...result, measurement: { kind: 'externalLoad', convention: 'machineDisplayed',
+      unit: 'lb', value: '170', zeroMeaning: 'notAllowed' } };
+    const make = (p: typeof position, when: string, key: string) => ({
+      executionId: randomUUID(), contentHash: key.repeat(64), lifecycle: 'Open',
+      initial: { planId, startedAt: when, occurrence: { name: 'Lower A', positions: [p] },
+        positions: [{ id: randomUUID(), sourcePositionId: p.id,
+          targets: p.targets.map(t => ({ id: randomUUID(), sourceTargetId: t.id })) }] }, results: [],
+    }) as unknown as ExecutionRead;
+    const current = make(position, '2026-11-30T17:00:00Z', 'a');
+    const source = make(sourcePosition, '2026-11-18T18:00:00Z', 'b');
+    source.lifecycle = 'Finished';
+    source.finish = { finishedAt: '2026-11-18T19:00:00Z' } as ExecutionRead['finish'];
+    if (scenario === 'different plan') source.initial.planId = randomUUID();
+    const sourceOwned = source.initial.positions[0];
+    source.results = sourceOwned.targets.map((t, i) => ({
+      executionId: source.executionId, targetId: t.id, result, recordedAt: `2026-11-18T18:0${i}:00Z`,
+      assignment: currentAssignment(source, sourceOwned.id),
+    })) as ExecutionRead['results'];
+    const currentOwned = current.initial.positions[0];
+    if (scenario === 'different setup') {
+      current.results = [{ targetId: currentOwned.targets[0].id, result: different }] as ExecutionRead['results'];
+    }
+    const tx = { trainer2ExecutionFinish: { findMany: vi.fn().mockResolvedValue([{ executionId: source.executionId }]) },
+      trainer2PlanRevision: { findFirst: vi.fn().mockResolvedValue(null) } } as unknown as Prisma.TransactionClient;
+    const principal = { accountId: 'owner', sessionId: 'session' };
+    mocks.read.mockResolvedValueOnce(current).mockResolvedValueOnce(source);
+    const history = await readExerciseHistory(tx, principal, current.executionId, currentOwned.id);
+    if (scenario === 'same row') expect(history?.sessions[0]?.sets).toEqual(sourceOwned.targets.map((_, i) => ({ number: i + 1, result })));
+    else expect(history?.sessions).toEqual([]);
+
+    const { readExecutionWithPrevious } = await import('./previous-performance');
+    if (scenario === 'different setup') {
+      // A newer set selected a different setup but has no weight. Do not
+      // borrow the older Smith plates from the same workout.
+      source.results.at(-1)!.result = { ...different, measurement: null, loggingOptions: {
+        kind: 'externalLoad', convention: 'machineDisplayed', zeroMeaning: 'notAllowed',
+      } };
+    }
+    mocks.read.mockResolvedValueOnce(source);
+    const execution = await readExecutionWithPrevious(tx, principal, current.executionId, current);
+    if (scenario === 'same row') expect(execution?.firstSetLoads?.[0]?.result.result).toEqual(result);
+    else expect(execution?.firstSetLoads).toEqual([]);
+  });

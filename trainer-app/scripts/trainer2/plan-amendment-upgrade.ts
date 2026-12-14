@@ -41,7 +41,9 @@ export async function verifyAmendmentUpgrade({ admin, pass }: { admin: Pool; pas
     // database's grants/policies are installed; no shared role alteration occurs.
     await pool.query(grants.slice(0, boundary).replace(/^CREATE ROLE .*;\r?\n/gm, ''));
     assert.equal((await pool.query(`SELECT to_regclass('public."Trainer2PlanExerciseAmendment"') AS relation`)).rows[0].relation, null);
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: target.toString() }) });
+    // Use the explicitly owned fixture pool for Prisma as well. The teardown
+    // below drains it before dropping the disposable database.
+    db = new PrismaClient({ adapter: new PrismaPg(pool) });
     const accountId = randomUUID(), sessionId = randomUUID(), planId = randomUUID(), stageId = randomUUID();
     process.env.TRAINER2_OWNER_USER_ID = accountId;
     await pool.query('INSERT INTO "User" ("id","email") VALUES ($1,$2)', [accountId, name + '@trainer2.invalid']);

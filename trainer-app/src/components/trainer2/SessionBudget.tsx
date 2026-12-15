@@ -10,7 +10,8 @@ export function SessionBudget({ workout }: { workout: WorkoutIntent }) {
   const [requiredOnly, setRequiredOnly] = useState(false);
   const [choices, setChoices] = useState(new Map<string, StationChoice>());
   const muscles = [...new Set(workout.positions.flatMap(priorityMuscles))];
-  if (!workout.positions.some(p => p.targets.length)) return null;
+  const prescribedSets = workout.positions.reduce((sum, p) => sum + p.targets.length, 0);
+  if (!prescribedSets) return null;
   const plan = fitSession(workout, { minutes, priority, requiredOnly, choices });
   function toggle(id: string, value: StationChoice) {
     const next = new Map(choices);
@@ -20,6 +21,7 @@ export function SessionBudget({ workout }: { workout: WorkoutIntent }) {
   }
   return <details id="studio-time" className={styles.budget}>
     <summary>Time check · about {plan.full} min{requiredOnly && ' · required only'}</summary>
+    <p className={styles.support}>Preview only. Start opens the full workout ({prescribedSets} {prescribedSets === 1 ? 'set' : 'sets'}). Nothing is skipped automatically.</p>
     <div className={styles.meter}>
       <label>Time available
         <input type="range" min={15} max={120} step={5} value={minutes}
@@ -41,7 +43,6 @@ export function SessionBudget({ workout }: { workout: WorkoutIntent }) {
     {workout.positions.some(p => p.targets.some(t => !t.required)) &&
       <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={requiredOnly}
         onChange={e => setRequiredOnly(e.target.checked)} />Estimate required sets only</label>}
-    <p className={styles.support}>Preview only. Starting the workout still opens your full prescription.</p>
     <ul className="my-3">{plan.rows.map((row, index) => {
       const name = exerciseTitle(workout.positions[index].exercise);
       return <li key={row.id} data-included={row.included}>

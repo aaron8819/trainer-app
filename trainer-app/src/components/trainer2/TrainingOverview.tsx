@@ -97,9 +97,33 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
     <header className={styles.pilotTitle}><p className={styles.eyebrow}>Training history</p><h1>Progress</h1></header>
     <BlockInsights report epoch={epoch} groups={groups} next={next} weekIndex={weekIndex}
       key={[next.accountId, next.planId, next.revisionId, next.acceptedSequence].join(':')} />
+    {!next.occurrences.some(row => row.status === 'Finished') && <Link className={styles.textLink} href={trainingUrl(next.planId)}>Back to Today</Link>}
     {epoch !== undefined && <PersonalBackup account={next.accountId} epoch={epoch} />}
     <Link className={styles.textLink} href="/trainer2?view=program">Review previous programs</Link>
   </div>;
+  const train = today && studioView === 'train';
+  const workoutChoices = <>
+    <div id={today ? 'studio-week' : undefined} className={styles.sectionHead}>
+      <h2>{train ? 'Choose a workout' : 'This week'}</h2>
+      <span>{today ? finished + ' / ' + count + ' complete' : 'Choose a workout'}</span>
+    </div>
+    <div className={styles.choices}>{group?.workouts.map(({ occurrence: o }, i) => <article key={o.id} data-occurrence-id={o.id}>
+      <button type="button" className={`${styles.choice} ${selectedId === o.id ? styles.active : ''}`} aria-pressed={selectedId === o.id}
+        aria-label={`Select ${o.name}, workout ${i + 1}, ${status(o)}`} disabled={locked} onClick={event => {
+          onSelect?.(o.id);
+          if (today && window.matchMedia?.('(max-width: 799px)').matches) {
+            const panel = event.currentTarget.ownerDocument.getElementById('studio-session');
+            panel?.focus({ preventScroll: true });
+            panel?.scrollIntoView?.({ block: 'start' });
+          }
+        }}>
+        <span className={styles.number} aria-hidden="true">{status(o) === 'Finished' ? '✓' : status(o) === 'Skipped' ? '—' : String(i + 1).padStart(2, '0')}</span>
+        <span className={styles.grow}><strong>{o.name}</strong><span className={styles.status}>{status(o)}{!train && <> · {o.positions.length} exercises · {o.positions.reduce((n, p) => n + p.targets.length, 0)} sets</>}</span></span>
+        {!train && <span aria-hidden="true">{selectedId === o.id ? '↗' : '›'}</span>}
+      </button>
+    </article>)}</div>
+    {next.execution && <p className={styles.note}>An open workout is waiting. Resume it, or preview another workout.</p>}
+  </>;
   const previewPanel = <section className={today ? styles.session : styles.card + ' ' + styles.preview}
     aria-label="Workout preview" id={today ? 'studio-session' : undefined} tabIndex={today ? -1 : undefined}>
     {preview}
@@ -115,6 +139,7 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
       <Link className={studioEnabled ? styles.returnLink : styles.textLink} href={program ? trainingUrl(next.planId) : `${trainingUrl(next.planId)}&view=program`}>{program ? 'Back to training' : 'View Program'}</Link>
       {!studioEnabled && <Link className={`${styles.textLink} ${styles.historyLink}`} href="/trainer2?view=program">Program history</Link>}
     </header>}
+    {train && <section className={styles.trainPicker}>{workoutChoices}</section>}
     <div className={program ? styles.program : styles.layout}>
       {today && previewPanel}
       <section className={styles.stack}>
@@ -164,24 +189,7 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
             groups={groups} next={next} weekIndex={weekIndex} />
           <Link className={styles.textLink} href="/trainer2?view=program">Review previous programs</Link>
         </details>}
-        {!program && <><div id={today ? 'studio-week' : undefined} className={styles.sectionHead}><h2>This week</h2><span>{today ? finished + ' / ' + count + ' complete' : 'Choose a workout'}</span></div>
-          <div className={styles.choices}>{group?.workouts.map(({ occurrence: o }, i) => <article key={o.id} data-occurrence-id={o.id}>
-            <button type="button" className={`${styles.choice} ${selectedId === o.id ? styles.active : ''}`} aria-pressed={selectedId === o.id}
-              aria-label={`Select ${o.name}, workout ${i + 1}, ${status(o)}`} disabled={locked} onClick={event => {
-                onSelect?.(o.id);
-                if (today && window.matchMedia?.('(max-width: 799px)').matches) {
-                  const panel = event.currentTarget.ownerDocument.getElementById('studio-session');
-                  panel?.focus({ preventScroll: true });
-                  panel?.scrollIntoView?.({ block: 'start' });
-                }
-              }}>
-              <span className={styles.number} aria-hidden="true">{status(o) === 'Finished' ? '✓' : status(o) === 'Skipped' ? '—' : String(i + 1).padStart(2, '0')}</span>
-              <span className={styles.grow}><strong>{o.name}</strong><span className={styles.status}>{status(o)} · {o.positions.length} exercises · {o.positions.reduce((n, p) => n + p.targets.length, 0)} sets</span></span>
-              <span aria-hidden="true">{selectedId === o.id ? '↗' : '›'}</span>
-            </button>
-          </article>)}</div>
-          {next.execution && <p className={styles.note}>An open workout is waiting. Resume it, or preview another workout.</p>}
-        </>}
+        {!program && !train && workoutChoices}
       </section>
       {program ? <section aria-label={group?.stage.name ?? 'Week workouts'}>
         <div className={styles.sectionHead}><h2>Week {weekIndex + 1} workouts</h2><span>{finished} finished · {skipped} skipped</span></div>

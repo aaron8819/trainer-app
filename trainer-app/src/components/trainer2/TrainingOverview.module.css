@@ -379,3 +379,17 @@
 
 .session .workoutPreview[data-train] > div:first-child {padding: 18px 22px}
 .session .workoutPreview[data-train] > div:first-child > h2 {font-size: 2rem; margin-top: 6px; max-width: 100%}
+
+.screen[data-studio] .trainPicker .choices {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 4px;
+  margin: 10px 0 18px;
+}
+.screen[data-studio] .trainPicker .choice {
+  padding: 10px;
+  height: 100%;
+  overflow-wrap: anywhere;
+  gap: 8px;
+}
+.trainPicker .choice strong { font-size: 15px; }
+.trainPicker .number { width: 28px; height: 28px; font-size: 12px; }

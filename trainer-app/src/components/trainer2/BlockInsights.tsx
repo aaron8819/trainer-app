@@ -5,6 +5,7 @@ import { validateExecutionRead, type NextWorkoutRead } from '@/lib/trainer2-cont
 import { blockFindings, blockTimeline, summarizeSession, weekVolume, type BlockWeeks } from '@/lib/engine/trainer2/block-insights';
 import { exerciseTitle } from './exercise-title';
 import { consecutiveHardSessions } from './studio-preferences';
+import { fetchWithRecovery } from './request-recovery';
 import { LocalDateTime } from './LocalDateTime';
 import styles from './TrainingOverview.module.css';
 
@@ -42,8 +43,8 @@ export function BlockInsights({ report, epoch, groups, next, weekIndex }: Props)
       for (let i = 0; i < page.length; i += 2) {
         await Promise.all(page.slice(i, i + 2).map(async row => {
           if (!row.executionId) throw new Error('Missing finished workout');
-          const response = await fetch('/api/trainer2/executions/' + encodeURIComponent(row.executionId) + '?view=insights',
-            { cache: 'no-store', signal: controller.signal });
+          const response = await fetchWithRecovery('/api/trainer2/executions/' + encodeURIComponent(row.executionId) + '?view=insights',
+            { cache: 'no-store', signal: controller.signal }, () => !controller.signal.aborted);
           if (!response.ok) throw new Error('Workout unavailable');
           const execution = await validateExecutionRead(await response.json(), next.accountId, row.executionId);
           if (execution.lifecycle !== 'Finished' || execution.initial.planId !== next.planId ||
@@ -65,10 +66,10 @@ export function BlockInsights({ report, epoch, groups, next, weekIndex }: Props)
   return <section className={report ? styles.report : 'my-4 grid gap-3'} aria-label="Training insights">
     {report && complete && state === 'idle' && <ProgressReview timeline={timeline} />}
     <button type="button" disabled={state === 'loading'} onClick={() => void load(complete)}>
-      {state === 'loading' ? 'Reading results…' : complete ? 'Refresh results' :
+      {state === 'loading' ? 'Reading results…' : state === 'failed' ? 'Retry results' : complete ? 'Refresh results' :
         sessions.size ? 'Load earlier workouts' : 'Compare logged sets'}
     </button>
-    {state === 'failed' && <p role="alert">Results unavailable. Try again to load the latest corrections.</p>}
+    {state === 'failed' && <p role="alert">Couldn’t load the latest results. Retry to check for corrections.</p>}
     {!complete && finished.length > 20 && <p>{sessions.size} of {finished.length} finished workouts loaded. Load all to compare.</p>}
     {complete && state === 'idle' && <>
       {epoch !== undefined && consecutiveHardSessions(next.accountId, epoch, timeline.map(day => day.executionId)) &&
@@ -167,7 +168,7 @@ function ProgressReview({ timeline }: { timeline: Timeline }) {
     <h2>What changed?</h2>
     {rows.length > counts[3] && <p className="my-2 text-base">
       {counts[0]} improved, {counts[2]} held steady and {counts[1]} lost reps at the same load.
-      {counts[1] > 0 ? ' Open Review to check effort and rest.' : ' Comparisons use planned sets in consecutive working weeks.'}
+      {' Comparisons use planned sets in consecutive working weeks.'}
     </p>}
     {counts[3] > 0 && <p className={styles.support}>
       {counts[3]} {counts[3] === 1 ? 'baseline' : 'baselines'} · {Array.from(reasons, ([reason, n]) => reason + ' (' + n + ')').join(' · ')}.
@@ -177,6 +178,9 @@ function ProgressReview({ timeline }: { timeline: Timeline }) {
       <button key={label} disabled={!counts[i]} aria-pressed={selected === i} onClick={() => choose(i)}>
         <b>{counts[i]}</b>{label}
       </button>)}</div>
+    {counts[1] > 0 && (selected === 1 ?
+      <p>Review effort and rest before changing your next workout.</p> :
+      <button type="button" className={styles.textLink} onClick={() => choose(1)}>Review fewer reps ({counts[1]})</button>)}
     {!rows.length && <p>No working sets to compare yet.</p>}
     {rows.filter(row => row.signal === selected).map(({ day, lift }) =>
       <details key={day.id + lift.position.id}>

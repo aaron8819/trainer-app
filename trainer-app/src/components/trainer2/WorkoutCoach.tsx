@@ -37,7 +37,7 @@ export function WorkoutCoach({ execution, positionId, rack, increment }: { incre
     setFailed(false);
     setOpen(event.currentTarget.open);
   }}>
-    <summary className="flex min-h-11 cursor-pointer items-center justify-between text-sm font-semibold"><span className="flex items-center gap-2"><StudioIcon name="spark" />Coach · working sets</span><span aria-hidden="true">Why? ›</span></summary>
+    <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-semibold"><span className="flex items-center gap-2"><StudioIcon name="spark" />Coach · working sets</span><span className="shrink-0">{open ? 'Hide' : 'Advice ›'}</span></summary>
     {open && <div className="pb-3 text-sm">
       {failed || (data && !goal) ? <p>Comparison unavailable. Reopen to retry.</p> : !goal ? <p>Checking prior workouts…</p> :
         <>
@@ -60,7 +60,10 @@ export function WorkoutCoach({ execution, positionId, rack, increment }: { incre
                 {[0.5, 1, 1.25, 2, 2.5, 5, 10, 15, 20].map(n => <option key={n} value={n}>{n} lb</option>)}
               </select>
             </label>}
-          <p className="mt-2 text-xs text-white/80">Suggestions only. Your logged values and saved plan stay unchanged.</p>
+          <p className="mt-2 text-xs text-white/80">
+            {data?.exposures.length ? 'Latest history · ' + new Date(data.exposures[0].finishedAt).toLocaleDateString() + '. ' : ''}
+            Advice only. Your results and program stay unchanged.
+          </p>
         </>}
     </div>}
   </details>;

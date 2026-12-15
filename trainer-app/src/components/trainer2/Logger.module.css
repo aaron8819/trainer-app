@@ -316,6 +316,6 @@
 .progress span[data-complete=true] {background:var(--muted)}
 .progress span[data-current=true] {background:light-dark(#356b37,#d4f67b)}
 .screen[data-studio] .setHeading {margin-block:0}
-.screen[data-studio] .setHeading + .repeat {margin-block:0;min-height:44px}
+.screen[data-studio] .setHeading + .repeat {margin-block:0;min-height:46px}
 .screen[data-studio] .repeat + p {margin-top:0}
 .screen[data-studio] .card details[data-coach] {margin-top:0}

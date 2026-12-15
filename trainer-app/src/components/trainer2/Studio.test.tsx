@@ -301,7 +301,7 @@ it.each(['matched', 'remote swap', 'swap before older page'])('binds history and
   fireEvent.click(screen.getByText('Repeat last'));
   expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('155');
   expect(screen.getByText('155 × 6 · 3 RIR')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Log set' })).toHaveAccessibleDescription(/1 155 × 6 · 3 RIR/);
+  expect(screen.getByRole('button', { name: 'Log set' })).toHaveAccessibleDescription('Set 1. 155 lb for 6 reps. 3 RIR.');
   expect(screen.queryByText('Repeat last')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(2);
   sessionStorage.clear();

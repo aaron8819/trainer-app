@@ -14,8 +14,14 @@ export function openingReference(session: ReturnType<typeof summarizeSession>, f
       !sameLoggingExercise(lift.position.exercise, focus.exercise)) return null;
   const first = lift.sets.find(set => set.planned);
   const result = first?.result;
-  if (!first || !result?.reps?.value || result.reps.basis !== target.reps.basis ||
-      !compatibleLoggingLoad(result.measurement, target, focus.exercise)) return null;
+  if (!first || !result?.reps?.value || result.reps.basis !== target.reps.basis) return null;
+  // A historical positive load is displayable even when the original catalog
+  // did not specify whether zero was valid. Never use this exception for prefill.
+  const measurement = result.measurement;
+  const legacyPositive = focus.exercise.kind === 'catalogSnapshot' && !focus.exercise.catalogFacts &&
+    !target.measurement && measurement?.kind === 'externalLoad' && Number(measurement.value) > 0 &&
+    focus.exercise.loadKind === measurement.kind && focus.exercise.convention === measurement.convention;
+  if (!legacyPositive && !compatibleLoggingLoad(measurement, target, focus.exercise)) return null;
   const load = loadLabel(result.measurement);
   return { load, reps: result.reps.value, rir: result.rir };
 }

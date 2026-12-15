@@ -67,7 +67,7 @@ it('reviews corrected reps by execution target and leaves unrecorded sets separa
   expect(screen.getByLabelText('Session review')).toHaveTextContent('1 of 2 in range · 1 without comparable reps');
 });
 
-it('reads coach evidence on demand and rejects mismatched assignments without issuing a write', async () => {
+it('reads coach evidence automatically and rejects mismatched assignments without issuing a write', async () => {
   const executionId = crypto.randomUUID(), positionId = crypto.randomUUID();
   const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
     executionId, assignment: { positionId: crypto.randomUUID(), version: 0, actionId: null, contentHash: 'a'.repeat(64) },
@@ -75,9 +75,7 @@ it('reads coach evidence on demand and rejects mismatched assignments without is
   })));
   vi.stubGlobal('fetch', fetcher);
   render(<WorkoutCoach execution={{ executionId } as ExecutionRead} positionId={positionId} rack={defaultRack} />);
-  expect(fetcher).not.toHaveBeenCalled();
-  expect(screen.getByText('Advice ›')).toBeVisible();
-  const details = screen.getByText('Coach · working sets').closest('details')!;
+  const details = document.querySelector('details[data-coach]') as HTMLDetailsElement;
   details.open = true;
   fireEvent(details, new Event('toggle'));
   expect(await screen.findByText(/Comparison unavailable/)).toBeVisible();
@@ -243,11 +241,48 @@ it.each([
   }));
   const execution = { executionId, lifecycle: 'Open', results: [], contentHash: 'a'.repeat(64),
     initial: { accountId: 'owner', occurrence, positions } } as unknown as ExecutionRead;
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({
     executionId, positionId: positions[0].id, limited, nextCursor, sessions: [],
   })));
   render(<ActiveWorkout execution={execution} ownershipEpoch={0} locked={false} inputStates={{}}
     onInputState={vi.fn()} refresh={vi.fn()} refreshExecution={async () => execution} />);
-  fireEvent.click(screen.getByText('Load history'));
+
   expect(await screen.findByText(label)).toBeInTheDocument();
+});
+
+it('shows matched aims, keeps notes in this tab and repeats a set only into an untouched draft', async () => {
+  const occurrence = createHypertrophyPlan().occurrences[0];
+  const executionId = crypto.randomUUID();
+  const positions = occurrence.positions.map(p => ({
+    id: crypto.randomUUID(), sourcePositionId: p.id,
+    targets: p.targets.map(t => ({ id: crypto.randomUUID(), sourceTargetId: t.id })),
+  }));
+  const execution = { executionId, lifecycle: 'Open', results: [], contentHash: 'a'.repeat(64),
+    initial: { accountId: 'owner', occurrence, positions } } as unknown as ExecutionRead;
+  const { exercise, targets } = occurrence.positions[0];
+  if (exercise.kind !== 'catalogSnapshot') throw new Error('Expected a catalog squat');
+  const finishedAt = new Date().toISOString();
+  const positionId = positions[0].id;
+  const result = { measurement: { kind: 'externalLoad', convention: 'barbellTotal', unit: 'lb', value: '155',
+    zeroMeaning: exercise.catalogFacts?.externalZeroMeaning ?? 'validZero' },
+    reps: { value: 6, basis: targets[0].reps.basis }, rir: '3' };
+  const fetcher = vi.fn(async (url: string) => Response.json(url.includes('view=coach') ? {
+    executionId, assignment: { positionId, version: 0, actionId: null, contentHash: execution.contentHash },
+    deload: false, exposures: [{ finishedAt, sets: targets.map(target => ({ target, result })) }],
+  } : { executionId, positionId, limited: false, nextCursor: null,
+    sessions: [{ executionId: crypto.randomUUID(), workoutName: 'Lower', finishedAt, deload: false,
+      sets: targets.map((_, i) => ({ number: i + 1, result })) }] }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<ActiveWorkout execution={execution} ownershipEpoch={0} locked={false} inputStates={{}}
+    onInputState={vi.fn()} refresh={vi.fn()} refreshExecution={async () => execution} />);
+  expect(await screen.findByText('155 × 7')).toBeVisible();
+  expect(screen.getByText('19 total reps')).toBeVisible();
+  fireEvent.click(screen.getByText('Note'));
+  fireEvent.change(screen.getByLabelText(/Workout note/), { target: { value: 'Check stance' } });
+  fireEvent.click(screen.getByText('Repeat last'));
+  expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('155');
+  expect(screen.getByText('155 × 6 · 3 RIR')).toBeVisible();
+  expect(screen.queryByText('Repeat last')).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  sessionStorage.clear();
 });

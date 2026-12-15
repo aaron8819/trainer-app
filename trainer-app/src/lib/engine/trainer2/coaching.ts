@@ -26,7 +26,7 @@ export function coachingGoal(execution: ExecutionRead, evidence: CoachingEvidenc
     return target?.required && target.classification === 'working' ? [{ target, id: t.id }] : [];
   });
   const advice = (title: string, detail: string, load?: Load, reps?: number[],
-    increment: 'none' | 'choose' | 'applied' = 'none') => ({ title, detail, load, reps, increment });
+    increment: 'none' | 'choose' | 'applied' = 'none') => ({ title, detail, load, reps, increment, targetIds: planned.map(p => p.id) });
   const baseline = advice('Set a baseline', 'Use the planned range and record reps, load and RIR for each working set.');
   const first = planned[0]?.target;
   if (!first || evidence.deload === null || first.rir === null) return baseline;

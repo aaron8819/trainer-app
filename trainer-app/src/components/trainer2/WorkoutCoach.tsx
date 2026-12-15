@@ -1,19 +1,22 @@
 import { StudioIcon } from './StudioIcon';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { coachingEvidence, type CoachingEvidence } from '@/lib/trainer2-contracts/coaching';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { coachingGoal } from '@/lib/engine/trainer2/coaching';
 import { loadLabel } from './pound-display';
 import { type Rack, platePlan } from './plate-math';
 
-export function WorkoutCoach({ execution, positionId, rack, increment }: { increment?: string; rack: Rack; execution: ExecutionRead; positionId: string }) {
+export type WorkingGoal = ReturnType<typeof coachingGoal>;
+
+export function WorkoutCoach({ execution, positionId, rack, increment, children }: {
+  children?: (goal: WorkingGoal) => ReactNode; increment?: string; rack: Rack; execution: ExecutionRead; positionId: string }) {
   const [open, setOpen] = useState(false);
+  const [attempt, retry] = useState(0);
   const [data, setData] = useState<CoachingEvidence | null>(null);
   const [failed, setFailed] = useState(false);
   const [step, setStep] = useState(increment ?? '');
   const { executionId } = execution;
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     const url = '/api/trainer2/executions/' + executionId + '/history?view=coach&positionId=' + encodeURIComponent(positionId);
     fetch(url, { signal: controller.signal, cache: 'no-store' })
@@ -26,25 +29,28 @@ export function WorkoutCoach({ execution, positionId, rack, increment }: { incre
         if (!controller.signal.aborted) setData(evidence);
       }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [open, executionId, positionId]);
+  }, [attempt, executionId, positionId]);
 
   const goal = data && coachingGoal(execution, data, Number(step));
   const bar = goal?.load?.kind === 'externalLoad' && goal.load.convention === 'barbellTotal' && goal.load.unit === 'lb';
   const unbuildable = bar && goal.increment === 'applied' && goal.load && 'value' in goal.load &&
     !platePlan(Number(goal.load.value), rack)?.exact;
-  return <details data-coach className="mt-2 rounded-xl px-3" onToggle={event => {
-    setData(null);
-    setFailed(false);
-    setOpen(event.currentTarget.open);
-  }}>
-    <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-semibold"><span className="flex items-center gap-2"><StudioIcon name="spark" />Coach · working sets</span><span className="shrink-0">{open ? 'Hide' : 'Advice ›'}</span></summary>
+  const unavailable = failed || (!!data && !goal);
+  const title = unavailable ? 'Coach unavailable' : unbuildable ? 'Check plate setup' : goal?.title ?? 'Checking targets…';
+  return <>
+    <details data-coach className="mt-2 rounded-xl px-3" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary aria-label="Coach · working sets" className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-semibold">
+      <span className="flex items-center gap-2"><StudioIcon name="spark" />{title}</span>
+      <span className="shrink-0">{open ? 'Hide' : 'Why? ›'}</span>
+    </summary>
     {open && <div className="pb-3 text-sm">
-      {failed || (data && !goal) ? <p>Comparison unavailable. Reopen to retry.</p> : !goal ? <p>Checking prior workouts…</p> :
+      {unavailable ? <p>Comparison unavailable. <button type="button" className="min-h-11 underline"
+        onClick={() => { setFailed(false); setData(null); retry(n => n + 1); }}>Retry</button></p> : !goal ? <p>Checking prior workouts…</p> :
         <>
           <div aria-live="polite">
             {unbuildable ? <p>Check the plate guide. This increase does not fit the selected rack.</p> : <>
-              <strong className="text-[#d4f67b]">{goal.title}</strong>
-              {goal.load && <span> · {loadLabel(goal.load)}</span>}
+
+              {goal.load && <strong className="text-[#d4f67b]">{loadLabel(goal.load)}</strong>}
               <p className="mt-2 leading-relaxed">{goal.detail}</p>
               {goal.reps && <div className="my-3 flex flex-wrap gap-2" aria-label="Rep targets by set">
                 {goal.reps.map((reps, i) => <span className="rounded-xl bg-white/10 px-3 py-2 text-center" key={i}>
@@ -66,5 +72,7 @@ export function WorkoutCoach({ execution, positionId, rack, increment }: { incre
           </p>
         </>}
     </div>}
-  </details>;
+    </details>
+    {children?.(unbuildable ? null : goal)}
+  </>;
 }

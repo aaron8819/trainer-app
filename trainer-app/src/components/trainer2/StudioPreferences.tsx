@@ -8,7 +8,12 @@ import { exerciseTitle } from './exercise-title';
 import { targetGroups } from './training-summary';
 import { loadLabel } from './pound-display';
 
-export function ExercisePreferences({ storageKey, onSave }: { storageKey: string; onSave: () => void }) {
+export function ExercisePreferences({ storageKey, onSave, noteKey }: { noteKey: string; storageKey: string; onSave: () => void }) {
+  const [panel, show] = useState<'note' | 'setup' | null>(null);
+  const [note, write] = useState(() => {
+    try { return sessionStorage.getItem(noteKey) ?? ''; } catch { return ''; }
+  });
+  const [failed, fail] = useState(false);
   const [setup, set] = useState(() => readSetup(storageKey));
   const [status, report] = useState('');
   function save() {
@@ -18,8 +23,19 @@ export function ExercisePreferences({ storageKey, onSave }: { storageKey: string
       report('Saved on this device');
     } catch { report('Could not save on this device'); }
   }
-  return <details className="my-2 rounded-xl border p-3" onChange={() => report('')}>
-    <summary className="cursor-pointer py-1 font-semibold">Exercise setup</summary>
+  return <>
+      <button type="button" aria-expanded={panel === 'note'} onClick={() => show(panel === 'note' ? null : 'note')}>Note{note && ' •'}</button>
+      <button type="button" aria-expanded={panel === 'setup'} onClick={() => show(panel === 'setup' ? null : 'setup')}>Setup</button>
+    {panel === 'note' && <label className="block py-2">Workout note · this tab only
+      <textarea className="block w-full rounded-lg border p-2" maxLength={500} value={note} onChange={e => {
+        const value = e.target.value;
+        write(value);
+        try { if (value) sessionStorage.setItem(noteKey, value); else sessionStorage.removeItem(noteKey); fail(false); }
+        catch { fail(true); }
+      }} />
+      {failed && <span role="alert">Storage unavailable. Leaving this exercise will discard this edit.</span>}
+    </label>}
+    {panel === 'setup' && <div className="my-2 rounded-xl border p-3" onChange={() => report('')}>
     <label className="block py-2">Pinned cue · this device
       <textarea className="block w-full rounded-lg border p-2" maxLength={300} value={setup.cue}
         onChange={e => set({ ...setup, cue: e.target.value })} />
@@ -38,7 +54,8 @@ export function ExercisePreferences({ storageKey, onSave }: { storageKey: string
     </label>
     <button type="button" onClick={save} className="underline">Save setup</button>
     <p aria-live="polite">{status}</p>
-  </details>;
+    </div>}
+  </>;
 }
 
 function Opening({ position, storageKey }: { position: WorkoutIntent['positions'][number]; storageKey: string }) {

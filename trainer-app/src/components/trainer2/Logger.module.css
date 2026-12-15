@@ -284,3 +284,38 @@
 .screen[data-studio] .card {border-radius:20px}
 .screen[data-studio] .queue {border-radius:20px;padding:16px}
 @media(max-width:360px){.sessionBar a,.sessionBar button {font-size:13px}.sessionBar .finishLink {padding-inline:8px}}
+
+.exerciseTools,.setHeading,.repeat {display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px}
+.exerciseTools {margin-top:4px;flex-wrap:wrap}
+.exerciseTools > :is(label,div) {flex-basis:100%}
+.exerciseTools:empty {display:none}
+.screen .exerciseTools > button,.screen .exerciseTools > span > button {display:inline-flex;justify-content:center;align-items:center;gap:5px;padding:0 3px;border:none;min-width:44px;font-size:14px;font-weight:600;color:var(--ink)}
+.exerciseTools svg {width:18px;height:18px}
+.exerciseTools button[aria-expanded=true] {text-decoration:underline;text-underline-offset:4px}
+.setHeading {flex-wrap:wrap;min-height:32px}
+.setHeading strong {font-size:16px}
+.repeat {color:var(--muted);font-size:13px}
+.repeat button {color:var(--ink)}
+.screen[data-studio] .setTable {margin-top:8px;padding:2px 0}
+.screen[data-studio] .timer {min-height:56px;padding:6px 10px;border-radius:16px}
+.screen[data-studio] .timerReadout {gap:6px}
+.screen[data-studio] .timerLabel {position:absolute;clip-path:inset(50%)}
+.screen[data-studio] .time {font-size:23px}
+.screen[data-studio] .timerIcon {width:22px;height:22px}
+.screen[data-studio] .timer button {width:44px;height:44px;min-width:44px;min-height:44px}
+.screen[data-studio] .queueRow {padding:6px 12px}
+@media(max-width:360px){.exerciseTools svg{display:none}}
+
+.progress {margin:-8px 0 10px;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.progress > div {position:relative;display:flex;justify-content:space-between;align-items:center;gap:5px}
+.progress > div:first-child {min-height:44px}
+.progress select {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.progress:focus-within {outline:2px solid var(--ink)}
+.screen[data-studio] .card .progress [role=progressbar] {background:transparent}
+.progress [role=progressbar] span {height:5px;flex:1;background:var(--line);border-radius:6px}
+.progress span[data-complete=true] {background:var(--muted)}
+.progress span[data-current=true] {background:light-dark(#356b37,#d4f67b)}
+.screen[data-studio] .setHeading {margin-block:0}
+.screen[data-studio] .setHeading + .repeat {margin-block:0;min-height:46px}
+.screen[data-studio] .repeat + p {margin-top:0}
+.screen[data-studio] .card details[data-coach] {margin-top:0}

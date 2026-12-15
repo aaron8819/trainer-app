@@ -54,11 +54,12 @@ export function resultLabel(r: PerformedResult | null) {
   if (!r) return 'Cleared as erroneous · no current performed result';
   return `${loadLabel(r.measurement)} × ${r.reps ? `${r.reps.value}${r.reps.basis === 'perSide' ? ' per side' : r.reps.basis === 'alternating' ? ' alternating' : ''}` : 'reps unspecified'} · ${r.rir === null ? 'RIR unspecified' : `${r.rir} RIR`}`;
 }
-export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount, sessionAdded = false, assignment, accountId, ownershipEpoch, executionId, targetId, number, saved, refresh, readOnly = false, locked = false, onInputState, historical = false, history = [], finishVersion, retainedOnly = false, prescription, exercise, active = true, activePanel = false, onSubmission, preceding, onRecorded, firstSetLoad, rememberedOptions, skipped, refreshExecution, onReturn }: {
+export function SetResultRow({ previous, setCount, restSeconds, opening, rack = defaultRack, onRack, optionsMount, sessionAdded = false, assignment, accountId, ownershipEpoch, executionId, targetId, number, saved, refresh, readOnly = false, locked = false, onInputState, historical = false, history = [], finishVersion, retainedOnly = false, prescription, exercise, active = true, activePanel = false, onSubmission, preceding, onRecorded, firstSetLoad, rememberedOptions, skipped, refreshExecution, onReturn }: {
   optionsMount?: HTMLElement | null;
   sessionAdded?: boolean;
   assignment?: AssignmentBinding;
   skipped?: SetSkip; refreshExecution?: () => Promise<ExecutionRead>; onReturn?: () => void;
+  previous?: PerformedResult; setCount?: number; restSeconds?: number;
   active?: boolean; activePanel?: boolean;
   opening?: string; rack?: Rack; onRack?: (rack: Rack) => void;
   preceding?: SavedSetResult[];
@@ -289,6 +290,11 @@ export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount
   const f = draft?.form ?? (compact ? initialForm() : undefined), disabled = busy || !!draft?.pending || readOnly || locked || !ready;
   const historyLoad = firstSetLoad?.result?.measurement;
   const remembered = rememberedOptions?.result ?? preceding?.find(r => r.result)?.result;
+  const last = previous?.reps && previous.measurement && f && prescription && exercise && !sessionAdded &&
+    previous.reps.basis === f.basis && compatibleSetOptions(previous, prescription, exercise) &&
+    previous.measurement.kind === f.kind &&
+    (previous.measurement.kind !== 'externalLoad' || (previous.measurement.convention === f.convention &&
+      previous.measurement.zeroMeaning === f.zeroMeaning)) ? formFor(previous) : null;
   const suggestedLoad = activePanel && !historical && !readOnly && !saved && number === 1 &&
     prescription && !prescription.measurement && exercise && f && historyLoad &&
     'value' in historyLoad && compatibleStartingLoad(historyLoad, prescription, exercise, remembered?.measurement ?? remembered?.loggingOptions) &&
@@ -297,6 +303,7 @@ export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount
     (historyLoad.kind !== 'externalLoad' ||
       (historyLoad.convention === f.convention && historyLoad.zeroMeaning === f.zeroMeaning))
     ? startingPounds(historyLoad) : null;
+  const summaryId = `log-summary-${executionId}-${targetId}`;
   const hintId = `starting-load-${executionId}-${targetId}`;
   const perSideLabel = exercise?.kind === 'catalogSnapshot' &&
     isSingleArmRecording(exercise.catalogId) ? ' per arm' : ' per side';
@@ -337,6 +344,21 @@ export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount
     {(draft || compact) && f && <fieldset disabled={disabled} className="mt-2 space-y-3">
       <legend className="sr-only">{draft?.pending ? 'Pending confirmation' : 'Set values'}{draft?.base ? ` · editing v${draft.base.version}` : ''}</legend>
       {activePanel && studioEnabled ? <>
+        <div className={styles.setHeading}>
+          <strong>Set {number} of {setCount ?? number}</strong>
+          {f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <>
+            <button type="button" className="min-h-11 px-3 underline" aria-expanded={platesOpen} onClick={() => setPlatesOpen(!platesOpen)} aria-label="Plate guide">Plates</button>
+            {platesOpen && <PlateGuide weight={f.load} rack={rack} onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total));setPlatesOpen(false); }} />}
+          </>}
+          {restSeconds !== undefined && <span>Rest {restSeconds ? Math.floor(restSeconds / 60) + ':' + String(restSeconds % 60).padStart(2,'0') : 'off'}</span>}
+        </div>
+        {last && <div className={styles.repeat}>
+          <span>Last · {last.load && last.load + ' × '}{last.reps}{last.rir !== '' && ' · ' + last.rir + ' RIR'}</span>
+          {!saved && !draft && !skipped && <button type="button" className="font-semibold underline" onClick={() => {
+            if (disabled || currentDraft.current) return;
+            store({ ...initialDraft(), form: { ...f, load: last.load, reps: last.reps }, carriedMeasurement: previous?.measurement });
+          }}>Repeat last</button>}
+        </div>}
         {!['unspecified', 'bodyweight'].includes(f.kind) && loadCaption}
         <div className={styles.pilotFields}>
           {!['unspecified', 'bodyweight'].includes(f.kind) && <div>
@@ -373,7 +395,8 @@ export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount
 
       {loadTip && <p className="text-sm text-slate-600">{loadTip}</p>}
       <div ref={actionBar} className={activePanel ? styles.actions : 'flex flex-wrap gap-2'}>
-      {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || (!draft?.base && !saved && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel ? 'Log set' : 'Record set'}</button>}
+      {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button aria-describedby={activePanel && studioEnabled && !saved && !draft?.base && !draft?.pending ? summaryId : undefined} className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || (!draft?.base && !saved && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel && studioEnabled ? <>Log set<span aria-hidden="true"> {number}{f.reps && <small className="ml-3 font-medium">{f.load && f.load + ' × '}{f.reps}{f.rir !== '' && ' · ' + f.rir + ' RIR'}</small>}</span>
+        <span hidden id={summaryId}>{'Set ' + number + '. '}{f.reps && (f.load ? f.load + ' lb for ' : '') + f.reps + ' reps.'}{f.rir !== '' && ' ' + f.rir + ' RIR.'}</span></> : activePanel ? 'Log set' : 'Record set'}</button>}
       {activePanel && (saved ? <button className="min-h-11 rounded-full border border-slate-300 px-3 text-sm font-medium" onClick={onReturn}>Return to active set</button> : !skipped && <button className="min-h-11 rounded-full border border-slate-300 px-3 text-sm font-medium" onClick={skip}>Skip set</button>)}
       </div>
       {activePanel && studioEnabled && <>
@@ -388,10 +411,7 @@ export function SetResultRow({ opening, rack = defaultRack, onRack, optionsMount
           {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Suggested starting load: <strong>{suggestedLoad} lb</strong> <span>· Last time</span></p>}
           <div className={styles.increments}>{[-10,-5,5,10].map(delta => <button type="button" key={delta} className={stepControl} aria-label={(delta < 0 ? 'Decrease' : 'Increase') + ' load by ' + Math.abs(delta) + ' lb'} onClick={() => adjust('load',delta)}>{delta < 0 ? '−' : '+'}{Math.abs(delta)}</button>)}</div>
           <button className="min-h-11 px-1 text-sm underline" type="button" onClick={() => change('load','')}>Clear weight</button>
-          {f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <>
-            <button type="button" className="min-h-11 px-3 underline" aria-expanded={platesOpen} onClick={() => setPlatesOpen(!platesOpen)}>Plate guide</button>
-            {platesOpen && <PlateGuide weight={f.load} rack={rack} onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total));setPlatesOpen(false); }} />}
-          </>}
+
         </>}
       </>}
       {!activePanel && !historical && draft?.base?.result && !draft.conflict && <button className={control} onClick={() => { if (clearing) save(true); else setClearing(true); }}>{clearing ? 'Confirm clear erroneous result' : 'Clear erroneous result'}</button>}

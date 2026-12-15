@@ -3,7 +3,7 @@ import { executionPositions } from '../../engine/trainer2/execution-targets';
 import { currentAssignment, effectiveOccurrence } from '../../engine/trainer2/exercise-swap';
 import { hasComparableExercise, samePerformancePosition, sameMeasurementSetup, sameLoggingExercise } from '../../engine/trainer2/logging-prefill';
 import { savedDraftDocument } from '../../trainer2-contracts/draft';
-import type { ExerciseHistoryRead } from '../../trainer2-contracts/exercise-history';
+import type { AssignedExerciseHistory, ExerciseHistoryRead } from '../../trainer2-contracts/exercise-history';
 import { canonicalJson, integrityHash } from './integrity';
 import { catalog, catalogExercise } from '../../engine/trainer2/catalog';
 import type { ExecutionRead } from '../../trainer2-contracts/execution';
@@ -34,13 +34,14 @@ function historyCompatible(current: Position, source: Position, result: Performe
 }
 
 // A bounded, presentation-only read. Ambiguous occurrences stop the search, as in the existing prefill path.
-export async function readExerciseHistory(tx: Prisma.TransactionClient, principal: ServerPrincipal, executionId: string, positionId: string, cursor?: string): Promise<ExerciseHistoryRead | null> {
+export async function readExerciseHistory(tx: Prisma.TransactionClient, principal: ServerPrincipal, executionId: string, positionId: string, cursor?: string, view?: 'assigned'): Promise<ExerciseHistoryRead | AssignedExerciseHistory | null> {
   const current = await readExecution(tx, principal, executionId);
   if (!current || current.lifecycle === 'Discarded') return null;
   const ownedCurrent = executionPositions(current).find(p => p.id === positionId);
   const position = effectiveOccurrence(current).positions.find(p => p.id === ownedCurrent?.displayPositionId);
   if (!position) return null;
-  const output: ExerciseHistoryRead = { executionId, positionId, limited: false, nextCursor: null, sessions: [] };
+  const page: ExerciseHistoryRead = { executionId, positionId, limited: false, nextCursor: null, sessions: [] };
+  const output = view === 'assigned' ? { ...page, assignment: currentAssignment(current, positionId) } : page;
   const planId = current.initial.planId;
   if (!hasComparableExercise(position, planId)) return output;
   if (position.exercise.kind === 'authoredDescription' &&

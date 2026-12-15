@@ -40,7 +40,8 @@ export async function executionHttp(request: Request, operation: 'AmendPendingEx
           const params = new URL(request.url).searchParams;
           const positionId = id.parse(params.get('positionId'));
           if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' && params.get('view') === 'coach') return readCoachingEvidence(tx, principal, key, positionId);
-          return readExerciseHistory(tx, principal, key, positionId, params.has('cursor') ? id.parse(params.get('cursor')) : undefined);
+          return readExerciseHistory(tx, principal, key, positionId, params.has('cursor') ? id.parse(params.get('cursor')) : undefined,
+            params.get('view') === 'assigned' ? 'assigned' : undefined);
         }
         if (insights) {
           const execution = await readExecution(tx, principal, key);

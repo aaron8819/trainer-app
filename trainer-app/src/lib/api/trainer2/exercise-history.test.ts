@@ -28,6 +28,10 @@ it('reads bounded account-scoped sessions, verifies deload evidence and retains 
   const tx = { trainer2ExecutionFinish: { findMany }, trainer2PlanRevision: { findFirst } } as unknown as Prisma.TransactionClient;
   const principal = { accountId: 'owner', sessionId: 'session' };
   const data = await readExerciseHistory(tx, principal, currentId, positionId);
+  expect(data).not.toHaveProperty('assignment');
+  mocks.read.mockResolvedValueOnce(current).mockResolvedValueOnce(source);
+  expect(await readExerciseHistory(tx, principal, currentId, positionId, undefined, 'assigned'))
+    .toEqual({ ...data, assignment: currentAssignment(current, positionId) });
   expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 6, where: expect.objectContaining({ accountId: 'owner' }) }));
   expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: source.initial.revisionId, planId: source.initial.planId, accountId: 'owner' } }));
   expect(data?.sessions[0]).toMatchObject({ executionId: sourceId, deload: true, sets: [{ number: 1, result }, { number: 2, result: { measurement: null, rir: null } }] });

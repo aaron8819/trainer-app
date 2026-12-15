@@ -75,9 +75,10 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   await expect(active.getByLabel('Set 1 Actual load', { exact: true })).toHaveValue('132.28');
   await expect(active.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('');
   if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1') {
-    const coach = active.getByText('Coach · working sets', { exact: true });
+    const coach = active.locator('details[data-coach] > summary');
+    await expect(coach).toContainText('Set a baseline');
     await coach.click();
-    await expect(active.getByText('Set a baseline', { exact: true })).toBeVisible();
+    await expect(active.getByText(/Use the planned range/)).toBeVisible();
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await page.screenshot({ path: resolve(artifact, 'Coach-' + width + '.png') });

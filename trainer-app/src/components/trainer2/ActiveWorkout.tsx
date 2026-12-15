@@ -5,7 +5,7 @@ import { defaultRack } from './plate-math';
 import { WorkoutClock, readClock, runningClock, toggleClock } from './WorkoutClock';
 import { ExercisePreferences } from './StudioPreferences';
 import { openingKey, readOpening, setupKey, readSetup } from './studio-preferences';
-import { WorkoutCoach } from './WorkoutCoach';
+import { WorkoutCoach, type WorkingGoal } from './WorkoutCoach';
 import { historyTrend } from '@/lib/engine/trainer2/history-trend';
 import { studioEnabled } from './studio';
 import { exerciseTitle } from './exercise-title';
@@ -22,7 +22,7 @@ import { currentAssignment, effectiveOccurrence } from '@/lib/engine/trainer2/ex
 import { SwapExercise } from './SwapExercise';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
-import { exerciseHistoryRead, type ExerciseHistoryRead } from '@/lib/trainer2-contracts/exercise-history';
+import { assignedExerciseHistory, exerciseHistoryRead, type ExerciseHistoryRead } from '@/lib/trainer2-contracts/exercise-history';
 import type { SavedSetResult } from '@/lib/trainer2-contracts/set-results';
 import type { SetSkip } from '@/lib/trainer2-contracts/skip-set';
 import { SetResultRow } from './SetResultRow';
@@ -30,7 +30,19 @@ import { targetLabel } from './training-summary';
 import { displayPounds, loadLabel, pounds } from './pound-display';
 import { MuscleTags } from './MuscleTags';
 import { RestBar } from './RestBar';
-import { readRest, recordRest, restKey, type RestState } from './rest-state';
+import { defaultRestSeconds, readRest, recordRest, restKey, type RestState } from './rest-state';
+
+class AssignmentChanged extends Error {}
+
+async function fetchHistory(url: string, signal: AbortSignal, expectedAssignment?: string) {
+  const response = await fetch(url, { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error('History unavailable');
+  const value = await response.json();
+  if (!expectedAssignment) return exerciseHistoryRead.parse(value);
+  const page = assignedExerciseHistory.parse(value);
+  if (canonicalJson(page.assignment) !== expectedAssignment) throw new AssignmentChanged();
+  return page;
+}
 
 function firstUnresolvedSet(
   sets: ReadonlyArray<{ id: string }>,
@@ -167,45 +179,59 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     readOpening(openingKey(execution.initial.accountId, ownershipEpoch, execution.initial.revisionId,
       execution.initial.amendment, initialPosition), initialPosition) : '';
   const historyPositionId = active?.positionId;
-  const [historyData, setHistoryData] = useState<ExerciseHistoryRead | null>(null);
+  const historyVersion = active && currentAssignment(execution, active.positionId).version;
+  const binding = studioEnabled && historyPositionId ? canonicalJson(currentAssignment(execution, historyPositionId)) : undefined;
+  const historyUrl = historyPositionId && `/api/trainer2/executions/${execution.executionId}/history?positionId=${encodeURIComponent(historyPositionId)}${binding ? '&view=assigned' : ''}`;
+  const [loaded, setHistoryData] = useState<(ExerciseHistoryRead & { binding?: string }) | null>(null);
+  const historyData = loaded?.binding === binding && loaded?.positionId === historyPositionId &&
+    loaded?.executionId === execution.executionId ? loaded : null;
+  const [staleBindings, setStaleBindings] = useState<string[]>([]);
+  const staleHistory = !!binding && staleBindings.includes(binding);
+  const [retryHistory, retry] = useState(0);
+  const loadHistory = studioEnabled || historyOpen;
   const [historyError, setHistoryError] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState(false);
   const olderRequest = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (!historyOpen || !historyPositionId) return;
+    if (!loadHistory || !historyUrl || staleHistory) return;
     const controller = new AbortController();
     setHistoryData(null); setHistoryError(false); setOlderError(false); setLoadingOlder(false);
-    fetch(`/api/trainer2/executions/${execution.executionId}/history?positionId=${encodeURIComponent(historyPositionId)}`, { signal: controller.signal, cache: 'no-store' })
-      .then(response => { if (!response.ok) throw new Error('History unavailable'); return response.json(); })
-      .then(value => {
-        const data = exerciseHistoryRead.parse(value);
+    fetchHistory(historyUrl, controller.signal, binding)
+      .then(data => {
         if (data.executionId !== execution.executionId || data.positionId !== historyPositionId) throw new Error('History identity mismatch');
-        if (!controller.signal.aborted) setHistoryData(data);
-      }).catch(() => { if (!controller.signal.aborted) setHistoryError(true); });
+        if (!controller.signal.aborted) setHistoryData({ ...data, binding });
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof AssignmentChanged && binding) setStaleBindings(prior => [...prior, binding]);
+        else setHistoryError(true);
+      });
     return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
-  }, [historyOpen, historyPositionId, execution.executionId]);
+  }, [loadHistory, binding, staleHistory, historyUrl, retryHistory, historyPositionId, execution.executionId]);
   const historySessions = historyData?.sessions ?? [];
-  const comparison = historyData?.positionId === historyPositionId && historyData?.executionId === execution.executionId
-    ? historyData : null;
-  const previousSession = comparison?.sessions[0];
-  let comparisonLabel = 'Load history';
+  const previousSession = historyData?.sessions[0];
+  const staleWarning = <p role="alert">Exercise changed on another device. <button type="button" className="underline" onClick={() => window.location.reload()}>Reload workout</button></p>;
+  let comparisonLabel = staleHistory ? 'Changed' : historyError ? 'Retry history' : 'Last time';
   if (previousSession) comparisonLabel = new Date(previousSession.finishedAt).toLocaleDateString();
-  else if (comparison?.nextCursor) comparisonLabel = 'Check older';
-  else if (comparison?.limited) comparisonLabel = 'Limited history';
-  else if (comparison) comparisonLabel = 'No match';
+  else if (historyData?.nextCursor) comparisonLabel = 'Check older';
+  else if (historyData?.limited) comparisonLabel = 'Limited history';
+  else if (historyData) comparisonLabel = 'No match';
   const trend = studioEnabled ? historyTrend(historySessions) : null;
   function loadOlderHistory() {
-    if (!historyData?.nextCursor || !historyPositionId || loadingOlder) return;
+    if (!historyData?.nextCursor || !historyUrl || loadingOlder) return;
     const cursor = historyData.nextCursor, controller = new AbortController();
     olderRequest.current = controller; setLoadingOlder(true); setOlderError(false);
-    fetch(`/api/trainer2/executions/${execution.executionId}/history?positionId=${encodeURIComponent(historyPositionId)}&cursor=${encodeURIComponent(cursor)}`, { signal: controller.signal, cache: 'no-store' })
-      .then(response => { if (!response.ok) throw new Error('History unavailable'); return response.json(); })
-      .then(value => {
-        const page = exerciseHistoryRead.parse(value);
+    fetchHistory(historyUrl + '&cursor=' + encodeURIComponent(cursor), controller.signal, binding)
+      .then(page => {
         if (page.executionId !== execution.executionId || page.positionId !== historyPositionId) throw new Error('History identity mismatch');
-        if (!controller.signal.aborted) setHistoryData(current => current?.nextCursor === cursor ? { ...page, sessions: [...current.sessions, ...page.sessions] } : current);
-      }).catch(() => { if (!controller.signal.aborted) setOlderError(true); })
+        if (!controller.signal.aborted) setHistoryData(current => current?.nextCursor === cursor ? { ...page, binding, sessions: [...current.sessions, ...page.sessions] } : current);
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof AssignmentChanged && binding) {
+          setHistoryData(null);
+          setStaleBindings(prior => [...prior, binding]);
+        } else setOlderError(true);
+      })
       .finally(() => { if (!controller.signal.aborted) { setLoadingOlder(false); olderRequest.current = null; } });
   }
   function onSubmission(id: string) {
@@ -245,6 +271,43 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     if (groups.at(-1)?.role === role) groups.at(-1)!.positions.push(owned);
     else groups.push({ id: owned.id, role, positions: [owned] });
   }
+  const resultsById = new Map(execution.results.map(r => [r.targetId, r]));
+  const exercises = sets.filter(row => row.number === 1).map(row => {
+    const items = sets.filter(s => s.positionId === row.positionId);
+    const next = firstUnresolvedSet(items, resultsById, execution.skips);
+    return { row, next, complete: !next };
+  });
+  const exerciseIndex = exercises.findIndex(({ row }) => row.positionId === active?.positionId);
+  const exerciseTools = <>{active && <button ref={historyTrigger} type="button" aria-haspopup="dialog" aria-expanded={historyOpen} className="min-h-11 min-w-20 shrink-0 rounded-full border border-slate-200 px-3 text-xs font-semibold" onClick={() => { if (historyError) retry(n => n + 1); setHistoryOpen(v => !v); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="12" width="4" height="9" rx="1" /><rect x="10" y="3" width="4" height="18" rx="1" /><rect x="17" y="8" width="4" height="13" rx="1" /></svg>History</button>}
+    {executionPositions(execution).map(p => <span key={p.id} hidden={active?.positionId !== p.id}><SwapExercise execution={execution} positionId={p.id} ownershipEpoch={ownershipEpoch} locked={locked || additionActive || staleHistory}
+        refresh={refreshExecution} onLock={lockCallbacks.current[p.id]} onChanged={() => { setHistoryData(null); setInputEpoch(e => e+1); setHistoryOpen(false); setTimeout(reveal, 0); }} /></span>)}
+  </>;
+  const setTable = (goal: WorkingGoal) => active && <div className={styles.setTable}>
+          <div><span>Set</span><button type="button" aria-haspopup="dialog" aria-label={comparisonLabel + ' · Exercise history'} onClick={() => historyTrigger.current?.click()}>{previousSession ? 'Last time' : comparisonLabel}</button><span>Today / aim</span><span>RIR</span></div>
+          {sets.filter(row => row.positionId === active.positionId).map(row => {
+            const result = resultsById.get(row.id)?.result;
+            const previous = previousSession?.sets.find(r => r.number === row.number)?.result;
+            const format = (r: typeof result) => {
+              const m = r?.measurement;
+              return r?.reps ? (m && 'value' in m ? displayPounds(m.value, m.unit) + ' lb × ' : '') + r.reps.value : '—';
+            };
+            const index = goal?.targetIds.indexOf(row.id) ?? -1;
+            const load = (index >= 0 && goal?.load) || row.target.measurement;
+            const aim = (load && 'value' in load ? displayPounds(load.value, load.unit) + ' × ' : '') +
+              (goal?.reps?.[index] ?? row.target.reps.min + '–' + row.target.reps.max);
+            const skipped = !resultsById.has(row.id) && execution.skips?.some(k => k.targetId === row.id);
+            const descriptionId = 'comparison-' + row.id;
+            const today = result ? format(result) : skipped ? 'Skipped' : aim;
+            const rir = (result ? result.rir : skipped ? null : row.target.rir) ?? '—';
+            return <button aria-describedby={descriptionId} key={row.id} type="button" aria-label={'Select set ' + row.number} disabled={locked || swapActive}
+              aria-current={row.id === selected ? 'step' : undefined} onClick={() => select(row.id, true)}>
+              <span>{row.number}</span><span>{format(previous)}</span>
+              <strong>{today}</strong>
+              <span>{rir}</span>
+              <span hidden id={descriptionId}>Last time {format(previous)}. {result ? 'Logged' : 'Today'} {today}. RIR {rir}.</span>
+            </button>;
+          })}
+        </div>;
   return <>
     {studioEnabled && <div className={styles.sessionBar}>
       <a href={trainingUrl(execution.initial.planId)} aria-label="Back to training"><StudioIcon name="back" />{execution.initial.occurrence.name}</a>
@@ -260,42 +323,47 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     <div ref={timer} className={styles.timerSlot}>{!clock.pausedAt && <RestBar storageKey={timerKey} state={rest} onChange={setRest} />}</div>
     <section ref={panel} aria-label="Active set" style={{ overflowAnchor: 'none' }} className={styles.card}>
       {active && <EquipmentResistance exercise={active.position.exercise} />}
-      <div className="mb-3"><div className="flex justify-between text-xs text-slate-500"><span className="font-semibold tracking-wide">{active && execution.results.some(r => r.targetId === active.id) ? 'EDIT SAVED SET' : 'CURRENT EXERCISE'}</span><span>{count + skippedCount}/{sets.length} resolved</span></div><div role="progressbar" aria-valuenow={count + skippedCount} aria-valuemin={0} aria-valuemax={sets.length} aria-label="Resolved set progress" className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-black" style={{ width: `${(count + skippedCount) / sets.length * 100}%` }} /></div></div>
+      {studioEnabled && active ? <div className={styles.progress}>
+        <div>{exerciseIndex + 1} / {exercises.length}
+          <span>{resultsById.has(active.id) ? 'Edit saved set' : count + ' logged'} ▾</span>
+          <select aria-label="Jump to exercise" disabled={locked || swapActive} value={active.positionId}
+            onChange={e => {
+              const item = exercises.find(({ row }) => row.positionId === e.target.value);
+              if (item) select(item.next ?? item.row.id, true);
+            }}>
+            {exercises.map(({ row, complete }, i) => <option key={row.positionId} value={row.positionId}>
+              {i + 1}. {exerciseTitle(row.position.exercise)}{complete ? ' ✓' : ''}
+            </option>)}
+          </select>
+        </div>
+        <div role="progressbar" aria-valuenow={count + skippedCount} aria-valuemin={0} aria-valuemax={sets.length} aria-label="Resolved set progress">
+          {exercises.map(({ row, complete }) => <span key={row.positionId} data-complete={complete} data-current={row.positionId === active.positionId} />)}
+        </div>
+      </div> : <div className="mb-3"><div className="flex justify-between text-xs text-slate-500"><span className="font-semibold tracking-wide">{active && execution.results.some(r => r.targetId === active.id) ? 'EDIT SAVED SET' : 'CURRENT EXERCISE'}</span><span>{count + skippedCount}/{sets.length} resolved</span></div><div role="progressbar" aria-valuenow={count + skippedCount} aria-valuemin={0} aria-valuemax={sets.length} aria-label="Resolved set progress" className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-black" style={{ width: `${(count + skippedCount) / sets.length * 100}%` }} /></div></div>}
       <div className="flex items-start justify-between gap-3"><div><h3 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{(active ? exerciseTitle(active.position.exercise) : undefined) ?? (count + skippedCount === sets.length ? 'Ready to finish' : 'Choose your next set')}</h3>
-      {active && <p className={styles.context}>{active.position.role ?? 'Exercise'} · Set {active.number} of {active.position.targets.length}</p>}</div></div>
+      {active && !studioEnabled && <p className={styles.context}>{active.position.role ?? 'Exercise'} · Set {active.number} of {active.position.targets.length}</p>}</div></div>
       {!active && count + skippedCount === sets.length && <button type="submit" form={finishFormId(execution.executionId)}
         disabled={locked || sets.some(s => inputStates[s.id] !== false)}
         className="mt-3 min-h-11 rounded-xl bg-black px-5 py-3 font-semibold text-white disabled:opacity-40">Finish workout</button>}
+      {active && <p className={styles.target}>{execution.additions?.some(a => a.content.target.id === active.id) ? 'Session target · ' : studioEnabled ? '' : 'Starting target · '}{targetLabel({ ...active.target, measurement: null })}{active.target.measurement && <> · {!('value' in active.target.measurement) ? 'Bodyweight' : `${'value' in active.target.measurement ? pounds(active.target.measurement.value, active.target.measurement.unit) : ''} lb prescribed`}</>}{!studioEnabled && !active.target.measurement && active.number === 1 && execution.firstSetLoads?.some(h => h.positionId === active.position.id) && ' · Last time'}</p>}
+      {studioEnabled && <div className={styles.exerciseTools}>
+        {exerciseTools}
+        {active && preferenceKey && <ExercisePreferences key={[preferenceKey, active.positionId, historyVersion].join(':')}
+          storageKey={preferenceKey} noteKey={JSON.stringify([preferenceKey, execution.executionId, active.positionId, historyVersion])}
+          onSave={() => refreshSetup(v => v + 1)} />}
+      </div>}
       {active && <>
-        <p className={styles.target}>{execution.additions?.some(a => a.content.target.id === active.id) ? 'Session target' : 'Starting target'} · {targetLabel({ ...active.target, measurement: null })}{active.target.measurement && <> · {!('value' in active.target.measurement) ? 'Bodyweight' : `${'value' in active.target.measurement ? pounds(active.target.measurement.value, active.target.measurement.unit) : ''} lb prescribed`}</>}{!active.target.measurement && active.number === 1 && execution.firstSetLoads?.some(h => h.positionId === active.position.id) && ' · Last time'}</p>
-        {studioEnabled && 'sourceKey' in active.position && active.position.sourceKey && active.position.exercise.kind === 'catalogSnapshot' &&
+        {studioEnabled && (!staleHistory && 'sourceKey' in active.position && active.position.sourceKey && active.position.exercise.kind === 'catalogSnapshot' &&
           active.target.required && active.target.classification === 'working' &&
-          !execution.additions?.some(a => a.content.target.id === active.id) &&
+          !execution.additions?.some(a => a.content.target.id === active.id) ?
           <WorkoutCoach rack={rack} increment={setup?.increment} key={[setupVersion, execution.executionId, active.positionId, currentAssignment(execution, active.positionId).version].join(':')}
-            execution={execution} positionId={active.positionId} />}
-        {studioEnabled && <div className={styles.setTable}>
-          <div><span>Set</span><button type="button" aria-haspopup="dialog" aria-label={comparisonLabel + ' · Exercise history'} onClick={() => historyTrigger.current?.click()}>{comparisonLabel}</button><span>Today / aim</span><span>RIR</span></div>
-          {sets.filter(row => row.positionId === active.positionId).map(row => {
-            const result = execution.results.find(r => r.targetId === row.id)?.result;
-            const previous = previousSession?.sets.find(r => r.number === row.number)?.result;
-            const format = (r: typeof result) => {
-              const m = r?.measurement;
-              return r?.reps ? (m && 'value' in m ? displayPounds(m.value, m.unit) + ' lb × ' : '') + r.reps.value : '—';
-            };
-            const skipped = execution.skips?.some(k => k.targetId === row.id);
-            return <button key={row.id} type="button" aria-label={'Select set ' + row.number} disabled={locked || swapActive}
-              aria-current={row.id === selected ? 'step' : undefined} onClick={() => select(row.id, true)}>
-              <span>{row.number}</span><span>{format(previous)}</span>
-              <strong>{result ? format(result) : skipped ? 'Skipped' : row.target.reps.min + '–' + row.target.reps.max}</strong>
-              <span>{(result ? result.rir : skipped ? null : row.target.rir) ?? '—'}</span>
-            </button>;
-          })}
-        </div>}
+            execution={execution} positionId={active.positionId}>{setTable}</WorkoutCoach> : setTable(null))}
+        {staleHistory && !historyOpen && staleWarning}
         {setup?.cue && <p className="my-2 break-words rounded-lg bg-green-50 p-2 text-green-950">{setup.cue}</p>}
         <dialog ref={historyDialog} onCancel={() => setHistoryOpen(false)} aria-label="Exercise history" className={styles.historyDialog}>
           <div className={styles.sheetHead}><h2>History</h2><button type="button" onClick={() => setHistoryOpen(false)}>Close history</button></div>
           <div className={styles.sheetBody}>
-          {historyError ? <p role="alert">History could not be loaded. Close and reopen to retry.</p> : !historyData ? <p role="status">Loading history...</p> : <>{active && <EquipmentResistance exercise={active.position.exercise} />}
+          {staleHistory ? historyOpen && staleWarning : historyError ? <p role="alert">History could not be loaded. Close and reopen to retry.</p> : !historyData ? <p role="status">Loading history...</p> : <>{active && <EquipmentResistance exercise={active.position.exercise} />}
             <p className="mb-2 text-xs text-slate-600">Select sessions to compare. Latest saved results shown.</p>
             {trend && <section className="my-3 rounded-xl bg-green-50 p-4 text-green-950" aria-label="First set trend">
               <p className="text-sm">First set · same load · {trend.rows.length} matches, oldest first. Workouts may differ or be nonconsecutive.</p>
@@ -320,18 +388,19 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
           </div></dialog>
       </>}
       {sets.map(s => <SetResultRow opening={selected === s.id ? opening : undefined} rack={rack} onRack={setRack} optionsMount={optionsMount} sessionAdded={execution.additions?.some(a => a.content.target.id === s.id) || execution.exerciseAdditions?.some(a => a.content.position.targets.some(t => t.id === s.id))} key={`${s.id}:${currentAssignment(execution, s.positionId).version}:${inputEpoch}`} assignment={currentAssignment(execution, s.positionId)} active={selected === s.id} activePanel accountId={execution.initial.accountId} ownershipEpoch={ownershipEpoch} executionId={execution.executionId}
-        targetId={s.id} number={s.number} saved={execution.results.find(r => r.targetId === s.id)} prescription={s.target} exercise={s.position.exercise}
+        previous={studioEnabled && selected === s.id ? previousSession?.sets.find(r => r.number === s.number)?.result : undefined}
+        restSeconds={setup?.rest ? Number(setup.rest) : defaultRestSeconds(s.position.role === 'Main lift')}
+        setCount={sets.filter(item => item.positionId === s.positionId).length} targetId={s.id} number={s.number} saved={execution.results.find(r => r.targetId === s.id)} prescription={s.target} exercise={s.position.exercise}
         rememberedOptions={execution.results.filter(r => r.result && r.targetId !== s.id && sets.some(p => p.positionId === s.positionId && p.id === r.targetId) && (!r.assignment || canonicalJson(r.assignment) === canonicalJson(currentAssignment(execution, s.positionId))))
           .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt) || b.targetId.localeCompare(a.targetId))[0]
           ?? execution.setOptions?.find(h => h.positionId === s.position.id)?.result}
         firstSetLoad={execution.firstSetLoads?.find(h => h.positionId === s.position.id)?.result}
         preceding={sets.filter(p => p.positionId === s.positionId && p.number < s.number).reverse().flatMap(p => execution.results.filter(r => r.targetId === p.id && (!r.assignment || canonicalJson(r.assignment) === canonicalJson(currentAssignment(execution, s.positionId)))))}
         skipped={execution.skips?.find(k => k.targetId === s.id)} refreshExecution={refreshExecution} onReturn={() => select(firstUnrecorded(execution.results), true)}
-        locked={locked || swapActive} onInputState={onInputState} refresh={refresh} onRecorded={recorded} onSubmission={() => onSubmission(s.id)} />)}
-      {preferenceKey && <ExercisePreferences key={preferenceKey} storageKey={preferenceKey} onSave={() => refreshSetup(v => v + 1)} />}
-      <div className={styles.secondary}><div ref={setOptionsMount} className={styles.optionsSlot} />      {executionPositions(execution).map(p => <span key={p.id} hidden={active?.positionId !== p.id}><SwapExercise execution={execution} positionId={p.id} ownershipEpoch={ownershipEpoch} locked={locked || additionActive}
-        refresh={refreshExecution} onLock={lockCallbacks.current[p.id]} onChanged={() => { setHistoryData(null); setInputEpoch(e => e+1); setHistoryOpen(false); setTimeout(reveal, 0); }} /></span>)}
-{active && <button ref={historyTrigger} type="button" aria-haspopup="dialog" aria-expanded={historyOpen} className="min-h-11 min-w-20 shrink-0 rounded-full border border-slate-200 px-3 text-xs font-semibold" onClick={() => setHistoryOpen(v => !v)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="12" width="4" height="9" rx="1" /><rect x="10" y="3" width="4" height="18" rx="1" /><rect x="17" y="8" width="4" height="13" rx="1" /></svg>History</button>}</div>
+        locked={locked || swapActive || staleHistory} onInputState={onInputState} refresh={refresh} onRecorded={recorded} onSubmission={() => onSubmission(s.id)} />)}
+      <div className={styles.secondary}><div ref={setOptionsMount} className={styles.optionsSlot} />
+        {!studioEnabled && exerciseTools}
+      </div>
     </section>
     <section aria-label="Exercise queue" className={styles.queue}><div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h3 className="font-semibold">Exercise queue</h3><span className="text-xs tabular-nums text-slate-500">{count} logged · {skippedCount} skipped · {sets.length - count - skippedCount} remaining</span></div>
       {groups.map(group => <details key={group.id} open className="space-y-2"><summary className="min-h-10 cursor-pointer py-2 text-xs font-semibold uppercase tracking-wider text-slate-500">{group.role}</summary>
@@ -346,7 +415,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
               || execution.results.some(r => r.targetId === s.id))).map(s => s.id).join(',');
           return <div key={owned.id} className={styles.queueRow}>
             <button className="flex min-h-11 w-full items-center justify-between gap-3 text-left hover:text-slate-700 focus-visible:rounded-md" onClick={() => select(items.find(s => !execution.results.some(r => r.targetId === s.id && r.result) && (!execution.skips?.some(k => k.targetId === s.id) || execution.results.some(r => r.targetId === s.id)))?.id ?? items[0].id, true)}><span className="font-semibold">{exerciseTitle(position.exercise)}{sets.filter(s => s.number === 1 && s.position.exercise.kind === position.exercise.kind && s.position.exercise.name === position.exercise.name).length > 1 && ` · occurrence ${sets.filter(s => s.number === 1 && s.position.exercise.name === position.exercise.name).findIndex(s => s.positionId === owned.id)+1}`}</span><span className="shrink-0 text-xs tabular-nums text-slate-500">{recordedCount}/{items.length} logged</span></button>
-            <MuscleTags exercise={position.exercise} />
+            {!studioEnabled && <MuscleTags exercise={position.exercise} />}
             <ExerciseQueueDisclosure unresolved={unresolved}>
             {swap && <p className="mb-2 text-xs text-slate-600">{swap.content.restoreOriginal ? `Returned to original: ${exerciseTitle(original.exercise)}` : `${exerciseTitle(original.exercise)} → ${exerciseTitle(position.exercise)} · Swapped for today`}</p>}
             <div className={styles.queueSets}>{items.map(s => {
@@ -354,7 +423,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
               const saved = execution.results.find(r => r.targetId === s.id);
               return <button key={s.id} aria-label={`${exerciseTitle(position.exercise)}, set ${s.number}, ${saved?.result ? 'recorded' : skipped ? 'skipped' : 'unrecorded'}${inputStates[s.id] ? ', retained input' : ''}`} aria-pressed={selected === s.id}
                 className={`min-h-11 rounded-lg border px-3 py-2 text-left text-sm tabular-nums transition-colors ${selected === s.id ? 'border-black bg-black font-medium text-white' : saved?.result ? 'border-emerald-200 bg-emerald-50/40 text-emerald-900 hover:bg-emerald-50' : skipped ? 'border-dashed border-slate-400 text-slate-600 hover:bg-slate-50' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`} onClick={() => select(s.id, true)}><span className="font-semibold">{s.number}</span><span className="ml-1.5">{saved?.result ? '· ' + queueResultLabel(saved.result) : skipped ? '· Skipped' : <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full border-2 border-current align-middle" />}</span>{inputStates[s.id] ? ' •' : ''}</button>;
-            })}<AddSet execution={execution} positionId={owned.id} ownershipEpoch={ownershipEpoch} locked={locked || swapActive}
+            })}<AddSet execution={execution} positionId={owned.id} ownershipEpoch={ownershipEpoch} locked={locked || swapActive || staleBindings.includes(canonicalJson(currentAssignment(execution, owned.id)))}
               refresh={refreshExecution} onLock={lockCallbacks.current[`add:${owned.id}`]} onAdded={onSetAdded} /></div>
             </ExerciseQueueDisclosure>
           </div>;

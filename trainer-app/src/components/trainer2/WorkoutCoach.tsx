@@ -39,7 +39,7 @@ export function WorkoutCoach({ execution, positionId, rack, increment, children 
   const title = unavailable ? 'Coach unavailable' : unbuildable ? 'Check plate setup' : goal?.title ?? 'Checking targets…';
   return <>
     <details data-coach className="mt-2 rounded-xl px-3" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary aria-label="Coach · working sets" className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-semibold">
+    <summary aria-label={'Coach · working sets · ' + title + (open ? ' · Hide' : ' · Why?')} className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-semibold">
       <span className="flex items-center gap-2"><StudioIcon name="spark" />{title}</span>
       <span className="shrink-0">{open ? 'Hide' : 'Why? ›'}</span>
     </summary>

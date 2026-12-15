@@ -242,7 +242,7 @@ it.each([
   const execution = { executionId, lifecycle: 'Open', results: [], contentHash: 'a'.repeat(64),
     initial: { accountId: 'owner', occurrence, positions } } as unknown as ExecutionRead;
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({
-    executionId, positionId: positions[0].id, limited, nextCursor, sessions: [],
+    executionId, positionId: positions[0].id, assignment: { positionId: positions[0].id, version: 0, actionId: null, contentHash: execution.contentHash }, limited, nextCursor, sessions: [],
   })));
   render(<ActiveWorkout execution={execution} ownershipEpoch={0} locked={false} inputStates={{}}
     onInputState={vi.fn()} refresh={vi.fn()} refreshExecution={async () => execution} />);
@@ -250,7 +250,7 @@ it.each([
   expect(await screen.findByText(label)).toBeInTheDocument();
 });
 
-it('shows matched aims, keeps notes in this tab and repeats a set only into an untouched draft', async () => {
+it.each(['matched', 'remote swap', 'swap before older page'])('binds history and repeat to the active assignment · %s', async scenario => {
   const occurrence = createHypertrophyPlan().occurrences[0];
   const executionId = crypto.randomUUID();
   const positions = occurrence.positions.map(p => ({
@@ -266,22 +266,42 @@ it('shows matched aims, keeps notes in this tab and repeats a set only into an u
   const result = { measurement: { kind: 'externalLoad', convention: 'barbellTotal', unit: 'lb', value: '155',
     zeroMeaning: exercise.catalogFacts?.externalZeroMeaning ?? 'validZero' },
     reps: { value: 6, basis: targets[0].reps.basis }, rir: '3' };
+  const assignment = { positionId, version: 0, actionId: null, contentHash: execution.contentHash };
+  const swapped = { ...assignment, version: 1, actionId: crypto.randomUUID() };
   const fetcher = vi.fn(async (url: string) => Response.json(url.includes('view=coach') ? {
     executionId, assignment: { positionId, version: 0, actionId: null, contentHash: execution.contentHash },
     deload: false, exposures: [{ finishedAt, sets: targets.map(target => ({ target, result })) }],
-  } : { executionId, positionId, limited: false, nextCursor: null,
+  } : { executionId, positionId, assignment: scenario === 'remote swap' || url.includes('cursor=') ? swapped : assignment, limited: false, nextCursor: crypto.randomUUID(),
     sessions: [{ executionId: crypto.randomUUID(), workoutName: 'Lower', finishedAt, deload: false,
       sets: targets.map((_, i) => ({ number: i + 1, result })) }] }));
   vi.stubGlobal('fetch', fetcher);
   render(<ActiveWorkout execution={execution} ownershipEpoch={0} locked={false} inputStates={{}}
     onInputState={vi.fn()} refresh={vi.fn()} refreshExecution={async () => execution} />);
-  expect(await screen.findByText('155 × 7')).toBeVisible();
-  expect(screen.getByText('19 total reps')).toBeVisible();
+  if (scenario !== 'remote swap') {
+    expect(await screen.findByText('155 × 7')).toBeVisible();
+    expect(screen.getByText('19 total reps').closest('summary')).toHaveAccessibleName(/19 total reps/);
+  }
+  expect(fetcher.mock.calls.some(([url]) => url.includes('view=assigned'))).toBe(true);
+  if (scenario === 'swap before older page') {
+    expect(await screen.findByText('Repeat last')).toBeVisible();
+    fireEvent.click(screen.getByText('History', { selector: 'button' }));
+    fireEvent.click(screen.getByText('Load older workouts'));
+  }
+  if (scenario !== 'matched') {
+    expect(await screen.findByText('Reload workout')).toBeInTheDocument();
+    expect(screen.queryByText('Repeat last')).toBeNull();
+    expect(screen.queryByText('155 lb × 6')).toBeNull();
+    expect(screen.queryByText('155 × 7')).toBeNull();
+    expect(screen.getByLabelText('Set 1 Actual reps')).toBeDisabled();
+    return;
+  }
+  expect(screen.getByLabelText('Select set 1')).toHaveAccessibleDescription(/Last time 155 lb × 6. Today 155 × 7. RIR 3/);
   fireEvent.click(screen.getByText('Note'));
   fireEvent.change(screen.getByLabelText(/Workout note/), { target: { value: 'Check stance' } });
   fireEvent.click(screen.getByText('Repeat last'));
   expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('155');
   expect(screen.getByText('155 × 6 · 3 RIR')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Log set' })).toHaveAccessibleDescription(/1 155 × 6 · 3 RIR/);
   expect(screen.queryByText('Repeat last')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(2);
   sessionStorage.clear();

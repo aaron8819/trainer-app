@@ -22,7 +22,7 @@ import { currentAssignment, effectiveOccurrence } from '@/lib/engine/trainer2/ex
 import { SwapExercise } from './SwapExercise';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
-import { exerciseHistoryRead, type ExerciseHistoryRead } from '@/lib/trainer2-contracts/exercise-history';
+import { assignedExerciseHistory, exerciseHistoryRead, type ExerciseHistoryRead } from '@/lib/trainer2-contracts/exercise-history';
 import type { SavedSetResult } from '@/lib/trainer2-contracts/set-results';
 import type { SetSkip } from '@/lib/trainer2-contracts/skip-set';
 import { SetResultRow } from './SetResultRow';
@@ -31,6 +31,18 @@ import { displayPounds, loadLabel, pounds } from './pound-display';
 import { MuscleTags } from './MuscleTags';
 import { RestBar } from './RestBar';
 import { defaultRestSeconds, readRest, recordRest, restKey, type RestState } from './rest-state';
+
+class AssignmentChanged extends Error {}
+
+async function fetchHistory(url: string, signal: AbortSignal, expectedAssignment?: string) {
+  const response = await fetch(url, { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error('History unavailable');
+  const value = await response.json();
+  if (!expectedAssignment) return exerciseHistoryRead.parse(value);
+  const page = assignedExerciseHistory.parse(value);
+  if (canonicalJson(page.assignment) !== expectedAssignment) throw new AssignmentChanged();
+  return page;
+}
 
 function firstUnresolvedSet(
   sets: ReadonlyArray<{ id: string }>,
@@ -168,9 +180,13 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       execution.initial.amendment, initialPosition), initialPosition) : '';
   const historyPositionId = active?.positionId;
   const historyVersion = active && currentAssignment(execution, active.positionId).version;
-  const [loaded, setHistoryData] = useState<(ExerciseHistoryRead & { version: typeof historyVersion }) | null>(null);
-  const historyData = loaded?.version === historyVersion && loaded?.positionId === historyPositionId &&
+  const binding = studioEnabled && historyPositionId ? canonicalJson(currentAssignment(execution, historyPositionId)) : undefined;
+  const historyUrl = historyPositionId && `/api/trainer2/executions/${execution.executionId}/history?positionId=${encodeURIComponent(historyPositionId)}${binding ? '&view=assigned' : ''}`;
+  const [loaded, setHistoryData] = useState<(ExerciseHistoryRead & { binding?: string }) | null>(null);
+  const historyData = loaded?.binding === binding && loaded?.positionId === historyPositionId &&
     loaded?.executionId === execution.executionId ? loaded : null;
+  const [staleBindings, setStaleBindings] = useState<string[]>([]);
+  const staleHistory = !!binding && staleBindings.includes(binding);
   const [retryHistory, retry] = useState(0);
   const loadHistory = studioEnabled || historyOpen;
   const [historyError, setHistoryError] = useState(false);
@@ -178,37 +194,44 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   const [olderError, setOlderError] = useState(false);
   const olderRequest = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (!loadHistory || !historyPositionId) return;
+    if (!loadHistory || !historyUrl || staleHistory) return;
     const controller = new AbortController();
     setHistoryData(null); setHistoryError(false); setOlderError(false); setLoadingOlder(false);
-    fetch(`/api/trainer2/executions/${execution.executionId}/history?positionId=${encodeURIComponent(historyPositionId)}`, { signal: controller.signal, cache: 'no-store' })
-      .then(response => { if (!response.ok) throw new Error('History unavailable'); return response.json(); })
-      .then(value => {
-        const data = exerciseHistoryRead.parse(value);
+    fetchHistory(historyUrl, controller.signal, binding)
+      .then(data => {
         if (data.executionId !== execution.executionId || data.positionId !== historyPositionId) throw new Error('History identity mismatch');
-        if (!controller.signal.aborted) setHistoryData({ ...data, version: historyVersion });
-      }).catch(() => { if (!controller.signal.aborted) setHistoryError(true); });
+        if (!controller.signal.aborted) setHistoryData({ ...data, binding });
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof AssignmentChanged && binding) setStaleBindings(prior => [...prior, binding]);
+        else setHistoryError(true);
+      });
     return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
-  }, [loadHistory, historyVersion, retryHistory, historyPositionId, execution.executionId]);
+  }, [loadHistory, binding, staleHistory, historyUrl, retryHistory, historyPositionId, execution.executionId]);
   const historySessions = historyData?.sessions ?? [];
   const previousSession = historyData?.sessions[0];
-  let comparisonLabel = historyError ? 'Retry history' : 'Last time';
+  const staleWarning = <p role="alert">Exercise changed on another device. <button type="button" className="underline" onClick={() => window.location.reload()}>Reload workout</button></p>;
+  let comparisonLabel = staleHistory ? 'Changed' : historyError ? 'Retry history' : 'Last time';
   if (previousSession) comparisonLabel = new Date(previousSession.finishedAt).toLocaleDateString();
   else if (historyData?.nextCursor) comparisonLabel = 'Check older';
   else if (historyData?.limited) comparisonLabel = 'Limited history';
   else if (historyData) comparisonLabel = 'No match';
   const trend = studioEnabled ? historyTrend(historySessions) : null;
   function loadOlderHistory() {
-    if (!historyData?.nextCursor || !historyPositionId || loadingOlder) return;
+    if (!historyData?.nextCursor || !historyUrl || loadingOlder) return;
     const cursor = historyData.nextCursor, controller = new AbortController();
     olderRequest.current = controller; setLoadingOlder(true); setOlderError(false);
-    fetch(`/api/trainer2/executions/${execution.executionId}/history?positionId=${encodeURIComponent(historyPositionId)}&cursor=${encodeURIComponent(cursor)}`, { signal: controller.signal, cache: 'no-store' })
-      .then(response => { if (!response.ok) throw new Error('History unavailable'); return response.json(); })
-      .then(value => {
-        const page = exerciseHistoryRead.parse(value);
+    fetchHistory(historyUrl + '&cursor=' + encodeURIComponent(cursor), controller.signal, binding)
+      .then(page => {
         if (page.executionId !== execution.executionId || page.positionId !== historyPositionId) throw new Error('History identity mismatch');
-        if (!controller.signal.aborted) setHistoryData(current => current?.nextCursor === cursor ? { ...page, version: historyVersion, sessions: [...current.sessions, ...page.sessions] } : current);
-      }).catch(() => { if (!controller.signal.aborted) setOlderError(true); })
+        if (!controller.signal.aborted) setHistoryData(current => current?.nextCursor === cursor ? { ...page, binding, sessions: [...current.sessions, ...page.sessions] } : current);
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof AssignmentChanged && binding) {
+          setHistoryData(null);
+          setStaleBindings(prior => [...prior, binding]);
+        } else setOlderError(true);
+      })
       .finally(() => { if (!controller.signal.aborted) { setLoadingOlder(false); olderRequest.current = null; } });
   }
   function onSubmission(id: string) {
@@ -256,7 +279,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   });
   const exerciseIndex = exercises.findIndex(({ row }) => row.positionId === active?.positionId);
   const exerciseTools = <>{active && <button ref={historyTrigger} type="button" aria-haspopup="dialog" aria-expanded={historyOpen} className="min-h-11 min-w-20 shrink-0 rounded-full border border-slate-200 px-3 text-xs font-semibold" onClick={() => { if (historyError) retry(n => n + 1); setHistoryOpen(v => !v); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="12" width="4" height="9" rx="1" /><rect x="10" y="3" width="4" height="18" rx="1" /><rect x="17" y="8" width="4" height="13" rx="1" /></svg>History</button>}
-    {executionPositions(execution).map(p => <span key={p.id} hidden={active?.positionId !== p.id}><SwapExercise execution={execution} positionId={p.id} ownershipEpoch={ownershipEpoch} locked={locked || additionActive}
+    {executionPositions(execution).map(p => <span key={p.id} hidden={active?.positionId !== p.id}><SwapExercise execution={execution} positionId={p.id} ownershipEpoch={ownershipEpoch} locked={locked || additionActive || staleHistory}
         refresh={refreshExecution} onLock={lockCallbacks.current[p.id]} onChanged={() => { setHistoryData(null); setInputEpoch(e => e+1); setHistoryOpen(false); setTimeout(reveal, 0); }} /></span>)}
   </>;
   const setTable = (goal: WorkingGoal) => active && <div className={styles.setTable}>
@@ -273,11 +296,15 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
             const aim = (load && 'value' in load ? displayPounds(load.value, load.unit) + ' × ' : '') +
               (goal?.reps?.[index] ?? row.target.reps.min + '–' + row.target.reps.max);
             const skipped = !resultsById.has(row.id) && execution.skips?.some(k => k.targetId === row.id);
-            return <button key={row.id} type="button" aria-label={'Select set ' + row.number} disabled={locked || swapActive}
+            const descriptionId = 'comparison-' + row.id;
+            const today = result ? format(result) : skipped ? 'Skipped' : aim;
+            const rir = (result ? result.rir : skipped ? null : row.target.rir) ?? '—';
+            return <button aria-describedby={descriptionId} key={row.id} type="button" aria-label={'Select set ' + row.number} disabled={locked || swapActive}
               aria-current={row.id === selected ? 'step' : undefined} onClick={() => select(row.id, true)}>
               <span>{row.number}</span><span>{format(previous)}</span>
-              <strong>{result ? format(result) : skipped ? 'Skipped' : aim}</strong>
-              <span>{(result ? result.rir : skipped ? null : row.target.rir) ?? '—'}</span>
+              <strong>{today}</strong>
+              <span>{rir}</span>
+              <span hidden id={descriptionId}>Last time {format(previous)}. {result ? 'Logged' : 'Today'} {today}. RIR {rir}.</span>
             </button>;
           })}
         </div>;
@@ -326,16 +353,17 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
           onSave={() => refreshSetup(v => v + 1)} />}
       </div>}
       {active && <>
-        {studioEnabled && ('sourceKey' in active.position && active.position.sourceKey && active.position.exercise.kind === 'catalogSnapshot' &&
+        {studioEnabled && (!staleHistory && 'sourceKey' in active.position && active.position.sourceKey && active.position.exercise.kind === 'catalogSnapshot' &&
           active.target.required && active.target.classification === 'working' &&
           !execution.additions?.some(a => a.content.target.id === active.id) ?
           <WorkoutCoach rack={rack} increment={setup?.increment} key={[setupVersion, execution.executionId, active.positionId, currentAssignment(execution, active.positionId).version].join(':')}
             execution={execution} positionId={active.positionId}>{setTable}</WorkoutCoach> : setTable(null))}
+        {staleHistory && !historyOpen && staleWarning}
         {setup?.cue && <p className="my-2 break-words rounded-lg bg-green-50 p-2 text-green-950">{setup.cue}</p>}
         <dialog ref={historyDialog} onCancel={() => setHistoryOpen(false)} aria-label="Exercise history" className={styles.historyDialog}>
           <div className={styles.sheetHead}><h2>History</h2><button type="button" onClick={() => setHistoryOpen(false)}>Close history</button></div>
           <div className={styles.sheetBody}>
-          {historyError ? <p role="alert">History could not be loaded. Close and reopen to retry.</p> : !historyData ? <p role="status">Loading history...</p> : <>{active && <EquipmentResistance exercise={active.position.exercise} />}
+          {staleHistory ? historyOpen && staleWarning : historyError ? <p role="alert">History could not be loaded. Close and reopen to retry.</p> : !historyData ? <p role="status">Loading history...</p> : <>{active && <EquipmentResistance exercise={active.position.exercise} />}
             <p className="mb-2 text-xs text-slate-600">Select sessions to compare. Latest saved results shown.</p>
             {trend && <section className="my-3 rounded-xl bg-green-50 p-4 text-green-950" aria-label="First set trend">
               <p className="text-sm">First set · same load · {trend.rows.length} matches, oldest first. Workouts may differ or be nonconsecutive.</p>
@@ -369,7 +397,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
         firstSetLoad={execution.firstSetLoads?.find(h => h.positionId === s.position.id)?.result}
         preceding={sets.filter(p => p.positionId === s.positionId && p.number < s.number).reverse().flatMap(p => execution.results.filter(r => r.targetId === p.id && (!r.assignment || canonicalJson(r.assignment) === canonicalJson(currentAssignment(execution, s.positionId)))))}
         skipped={execution.skips?.find(k => k.targetId === s.id)} refreshExecution={refreshExecution} onReturn={() => select(firstUnrecorded(execution.results), true)}
-        locked={locked || swapActive} onInputState={onInputState} refresh={refresh} onRecorded={recorded} onSubmission={() => onSubmission(s.id)} />)}
+        locked={locked || swapActive || staleHistory} onInputState={onInputState} refresh={refresh} onRecorded={recorded} onSubmission={() => onSubmission(s.id)} />)}
       <div className={styles.secondary}><div ref={setOptionsMount} className={styles.optionsSlot} />
         {!studioEnabled && exerciseTools}
       </div>
@@ -395,7 +423,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
               const saved = execution.results.find(r => r.targetId === s.id);
               return <button key={s.id} aria-label={`${exerciseTitle(position.exercise)}, set ${s.number}, ${saved?.result ? 'recorded' : skipped ? 'skipped' : 'unrecorded'}${inputStates[s.id] ? ', retained input' : ''}`} aria-pressed={selected === s.id}
                 className={`min-h-11 rounded-lg border px-3 py-2 text-left text-sm tabular-nums transition-colors ${selected === s.id ? 'border-black bg-black font-medium text-white' : saved?.result ? 'border-emerald-200 bg-emerald-50/40 text-emerald-900 hover:bg-emerald-50' : skipped ? 'border-dashed border-slate-400 text-slate-600 hover:bg-slate-50' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`} onClick={() => select(s.id, true)}><span className="font-semibold">{s.number}</span><span className="ml-1.5">{saved?.result ? '· ' + queueResultLabel(saved.result) : skipped ? '· Skipped' : <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full border-2 border-current align-middle" />}</span>{inputStates[s.id] ? ' •' : ''}</button>;
-            })}<AddSet execution={execution} positionId={owned.id} ownershipEpoch={ownershipEpoch} locked={locked || swapActive}
+            })}<AddSet execution={execution} positionId={owned.id} ownershipEpoch={ownershipEpoch} locked={locked || swapActive || staleBindings.includes(canonicalJson(currentAssignment(execution, owned.id)))}
               refresh={refreshExecution} onLock={lockCallbacks.current[`add:${owned.id}`]} onAdded={onSetAdded} /></div>
             </ExerciseQueueDisclosure>
           </div>;

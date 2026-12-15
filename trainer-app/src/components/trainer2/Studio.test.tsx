@@ -7,6 +7,8 @@ import { consecutiveHardSessions, openingKey, readOpening, setupKey } from './st
 import { WorkoutClock, toggleClock, runningClock } from './WorkoutClock';
 import { recordRest } from './rest-state';
 import { WorkoutCoach } from './WorkoutCoach';
+import { ActiveWorkout } from './ActiveWorkout';
+import { SessionBudget } from './SessionBudget';
 import { SessionReview } from './SessionReview';
 import type { ExecutionRead, NextWorkoutRead } from '@/lib/trainer2-contracts/execution';
 import { TrainingOverview } from './TrainingOverview';
@@ -74,6 +76,7 @@ it('reads coach evidence on demand and rejects mismatched assignments without is
   vi.stubGlobal('fetch', fetcher);
   render(<WorkoutCoach execution={{ executionId } as ExecutionRead} positionId={positionId} rack={defaultRack} />);
   expect(fetcher).not.toHaveBeenCalled();
+  expect(screen.getByText('Advice ›')).toBeVisible();
   const details = screen.getByText('Coach · working sets').closest('details')!;
   details.open = true;
   fireEvent(details, new Event('toggle'));
@@ -177,4 +180,74 @@ it('shows only comparable first working sets and never borrows from a later set'
   result.measurement.convention = 'barbellTotal';
   expect(openingReference(session, { ...position, sourceKey: 'another' })).toBeNull();
   expect(openingReference({ ...session, lifts: [{ ...session.lifts[0], sets: [{ ...set, result: null }, set] }] }, position)).toBeNull();
+});
+
+it('puts Train selection first and leaves the full workout intact after a time preview', () => {
+  const document = createHypertrophyPlan();
+  const next: NextWorkoutRead = {
+    acceptedSequence: '2', accountId: 'owner', planId: 'plan', revisionId: 'revision',
+    instructionEpoch: 0, lifecycle: 'Active', occurrence: document.occurrences[0], execution: null,
+    occurrences: document.occurrences.map(o => ({
+      occurrenceId: o.id, name: o.name, stageName: 'Week', status: 'Pending', skip: null,
+    })),
+  };
+  const select = vi.fn();
+  render(<TrainingOverview studioView="train" document={document} next={next} onSelect={select}
+    selectedId={next.occurrence!.id} preview={<button>Start workout</button>} />);
+  const choices = screen.getAllByRole('button', { name: /^Select / });
+  expect(screen.getAllByRole('button')[0]).toBe(choices[0]);
+  fireEvent.click(choices[1]);
+  expect(select).toHaveBeenCalledWith(document.occurrences[1].id);
+  fireEvent.click(screen.getByText(/Time check/));
+  fireEvent.change(screen.getByLabelText(/Time available/), { target: { value: '20' } });
+  expect(screen.getByText(/Preview only/)).toHaveTextContent('full workout (13 sets)');
+});
+
+it('leads with above-range work without a zero score', () => {
+  const workout = createHypertrophyPlan().occurrences[0];
+  workout.positions = workout.positions.slice(0, 1);
+  const p = workout.positions[0];
+  const execution = {
+    lifecycle: 'Finished', initial: { occurrence: workout, positions: [{
+      id: 'p', sourcePositionId: p.id, targets: p.targets.map(t => ({ id: t.id, sourceTargetId: t.id })),
+    }] },
+    results: p.targets.map(t => ({ targetId: t.id, result: { reps: { value: t.reps.max + 1, basis: t.reps.basis }, rir: '2' } })),
+  } as unknown as ExecutionRead;
+  render(<SessionReview execution={execution} />);
+  expect(screen.getByText('3 sets logged')).toBeVisible();
+  expect(screen.getByText('3 above range')).toBeVisible();
+  expect(screen.queryByText(/0 of 3/)).toBeNull();
+});
+
+it.each([0, 1])('preserves the full count with %i required sets in the preview', required => {
+  const workout = createHypertrophyPlan().occurrences[0];
+  workout.positions = workout.positions.slice(0, 1);
+  workout.positions[0].targets.forEach((target, i) => { target.required = i < required; });
+  render(<SessionBudget workout={workout} />);
+  fireEvent.click(screen.getByText(/Time check/));
+  fireEvent.click(screen.getByLabelText('Estimate required sets only'));
+  expect(screen.getByText(/Preview only/)).toHaveTextContent('full workout (3 sets)');
+  expect(screen.getByText(required ? /1 of 1 sets/ : /No exercises fit/)).toBeVisible();
+});
+
+it.each([
+  { limited: false, nextCursor: crypto.randomUUID(), label: 'Check older' },
+  { limited: true, nextCursor: null, label: 'Limited history' },
+  { limited: false, nextCursor: null, label: 'No match' },
+])('labels an empty history page as $label', async ({ limited, nextCursor, label }) => {
+  const occurrence = createHypertrophyPlan().occurrences[0];
+  const executionId = crypto.randomUUID();
+  const positions = occurrence.positions.map(p => ({
+    id: crypto.randomUUID(), sourcePositionId: p.id,
+    targets: p.targets.map(t => ({ id: crypto.randomUUID(), sourceTargetId: t.id })),
+  }));
+  const execution = { executionId, lifecycle: 'Open', results: [], contentHash: 'a'.repeat(64),
+    initial: { accountId: 'owner', occurrence, positions } } as unknown as ExecutionRead;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    executionId, positionId: positions[0].id, limited, nextCursor, sessions: [],
+  })));
+  render(<ActiveWorkout execution={execution} ownershipEpoch={0} locked={false} inputStates={{}}
+    onInputState={vi.fn()} refresh={vi.fn()} refreshExecution={async () => execution} />);
+  fireEvent.click(screen.getByText('Load history'));
+  expect(await screen.findByText(label)).toBeInTheDocument();
 });

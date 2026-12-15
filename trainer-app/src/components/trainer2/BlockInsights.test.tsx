@@ -10,7 +10,7 @@ vi.mock('@/lib/trainer2-contracts/execution', () => ({
   validateExecutionRead: vi.fn(async value => value),
 }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { vi.useRealTimers(); cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 const groups = orderedWorkoutGroups(createHypertrophyPlan());
 const occurrence = groups[0].workouts[0].occurrence;
@@ -39,7 +39,8 @@ it('only reads finished results on demand, checks owner and plan, and retries wi
   fireEvent.click(screen.getByText('Compare logged sets'));
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(screen.queryByText('Direct work')).toBeNull();
-  fireEvent.click(screen.getByText('Compare logged sets'));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText('Retry results'));
   expect(await screen.findByText('Direct work')).toBeVisible();
   expect(fetch).toHaveBeenCalledWith('/api/trainer2/executions/execution?view=insights', expect.objectContaining({ cache: 'no-store' }));
   expect(validateExecutionRead).toHaveBeenCalledWith(execution, 'owner', 'execution');
@@ -62,4 +63,27 @@ it('never requests skipped or unfinished workouts', () => {
   ] }} weekIndex={0} />);
   expect(screen.getByText(/Finish a workout/)).toBeVisible();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('recovers a transient Progress read without publishing a failed comparison', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ lifecycle: 'Finished', executionId: 'execution',
+      initial, results: [], finish: { finishedAt: '2026-12-14T00:00:00Z' } }));
+  vi.stubGlobal('fetch', fetch);
+  render(<BlockInsights report groups={groups} next={next} weekIndex={0} />);
+  expect(await screen.findByText('What changed?', {}, { timeout: 4000 })).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('stops recovering a transient read when the report closes', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));
+  vi.stubGlobal('fetch', fetch);
+  const view = render(<BlockInsights report groups={groups} next={next} weekIndex={0} />);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  view.unmount();
+  await vi.advanceTimersByTimeAsync(350);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

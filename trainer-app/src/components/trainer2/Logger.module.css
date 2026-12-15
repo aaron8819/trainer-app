@@ -277,7 +277,7 @@
 .sessionBar a {min-height:44px;min-width:0}
 .sessionBar svg {flex-shrink:0}
 .sessionBar .finishLink {border-radius:12px;background:var(--pilot-soft);padding-inline:14px;flex-shrink:0}
-.screen .setTable>div button {min-height:34px;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.screen .setTable>div button {min-height:44px;overflow-wrap:anywhere;font-size:13px;text-decoration:underline;text-underline-offset:3px}
 .screen[data-studio] .target {background:transparent;color:var(--muted);padding:0;font-size:14px}
 .screen[data-studio] .card .pilotFields label {font:680 11px/1.15 system-ui;letter-spacing:.03em;text-align:center}
 .screen[data-studio] .pilotFields input {padding:0;font-size:27px;min-height:42px;line-height:1.2}

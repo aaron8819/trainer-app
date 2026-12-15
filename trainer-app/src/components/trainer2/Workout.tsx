@@ -225,6 +225,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
       const selectedOpen = !!selectedWorkout && !!next.execution && selectedWorkout.id === next.execution.initial.occurrence.id;
       const previewMessage = message || (selectedRow?.status === 'Skipped' ? 'Explicitly skipped. The saved prescription is retained below.' : next.execution && !selectedOpen ? 'Finish or discard the open workout before starting another.' : next.lifecycle === 'Completed' ? 'Program complete. Saved workouts remain available for review.' : '');
       const eligible = !!selectedWorkout && (next.eligibleOccurrenceIds ?? [next.occurrence?.id]).includes(selectedWorkout.id);
+      const alternate = eligible && !!next.occurrence && selectedWorkout?.id !== next.occurrence.id;
       const previewWorkout = selectedOpen ? next.execution!.initial.occurrence : selectedWorkout;
       const day = effectiveDocument?.occurrences.filter(o => o.stageId === previewWorkout?.stageId).findIndex(o => o.id === previewWorkout?.id) ?? -1;
       const Hero = studioEnabled && document ? 'div' : Fragment;
@@ -236,14 +237,15 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
         <Hero>
         {studioEnabled && document && studioView !== 'train' && <StudioIron />}
         {studioEnabled && document && (eligible || selectedOpen) ?
-          <p className={styles.day}>{selectedOpen ? 'In progress' : 'Up next'}{day >= 0 && ' · Day ' + (day + 1)}</p> :
+          <p className={styles.day}>{selectedOpen ? 'In progress' : alternate ? 'Selected' : 'Up next'}{day >= 0 && ' · Day ' + (day + 1)}</p> :
         <div className={styles.previewHeading}><p className={styles.eyebrow}>{selectedRow?.status === 'Finished' || selectedRow?.status === 'Skipped' ? 'Workout review' : 'Workout preview'}</p>
           <span className={styles.tag}>{selectedOpen ? 'In progress' : selectedRow?.status === 'Finished' ? 'Finished' : selectedRow?.status ?? 'No workout selected'}</span></div>}
         <h2>{previewWorkout?.name ?? (next.lifecycle === 'Completed' ? 'Plan complete' : 'Week complete')}</h2>
+        {studioEnabled && alternate && !next.execution && <p className={styles.support}>Next in program order · {next.occurrence?.name}</p>}
         {previewWorkout && <p className={styles.support}>{previewWorkout.positions.length} exercises · {previewWorkout.positions.reduce((n, p) => n + p.targets.length, 0)} sets</p>}
         {studioEnabled && document && eligible && !selectedOpen && previewWorkout?.positions.some(p => p.targets.length) &&
           <a className={styles.adjust} href="#studio-time" onClick={event => event.currentTarget.ownerDocument.getElementById('studio-time')?.setAttribute('open', '')}>
-            <StudioIcon name="timer" />~{fitSession(previewWorkout, { minutes: 45, priority: '', requiredOnly: false, choices: new Map() }).full} min · Adjust <StudioIcon name="right" />
+            <StudioIcon name="timer" />~{fitSession(previewWorkout, { minutes: 45, priority: '', requiredOnly: false, choices: new Map() }).full} min · Preview timing <StudioIcon name="right" />
           </a>}
         <div className={styles.previewActions}>
         {pending && document ? <button className={styles.primary} disabled={busy} onClick={() => void submit(pending)}>Check again</button> : failed && document ? <button className={styles.primary} onClick={() => void load()}>Reload workout</button> : selectedOpen ? <a className={styles.primary} href={url(next.execution!.executionId)}>Resume workout</a> :

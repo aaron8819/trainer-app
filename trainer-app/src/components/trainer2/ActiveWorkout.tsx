@@ -186,6 +186,14 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
   }, [historyOpen, historyPositionId, execution.executionId]);
   const historySessions = historyData?.sessions ?? [];
+  const comparison = historyData?.positionId === historyPositionId && historyData?.executionId === execution.executionId
+    ? historyData : null;
+  const previousSession = comparison?.sessions[0];
+  let comparisonLabel = 'Load history';
+  if (previousSession) comparisonLabel = new Date(previousSession.finishedAt).toLocaleDateString();
+  else if (comparison?.nextCursor) comparisonLabel = 'Check older';
+  else if (comparison?.limited) comparisonLabel = 'Limited history';
+  else if (comparison) comparisonLabel = 'No match';
   const trend = studioEnabled ? historyTrend(historySessions) : null;
   function loadOlderHistory() {
     if (!historyData?.nextCursor || !historyPositionId || loadingOlder) return;
@@ -266,10 +274,10 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
           <WorkoutCoach rack={rack} increment={setup?.increment} key={[setupVersion, execution.executionId, active.positionId, currentAssignment(execution, active.positionId).version].join(':')}
             execution={execution} positionId={active.positionId} />}
         {studioEnabled && <div className={styles.setTable}>
-          <div><span>Set</span><button type="button" aria-label="Show last workout" onClick={() => historyTrigger.current?.click()}>Last time</button><span>Today / aim</span><span>RIR</span></div>
+          <div><span>Set</span><button type="button" aria-haspopup="dialog" aria-label={comparisonLabel + ' · Exercise history'} onClick={() => historyTrigger.current?.click()}>{comparisonLabel}</button><span>Today / aim</span><span>RIR</span></div>
           {sets.filter(row => row.positionId === active.positionId).map(row => {
             const result = execution.results.find(r => r.targetId === row.id)?.result;
-            const previous = historyData?.positionId === row.positionId && historyData.executionId === execution.executionId ? historySessions[0]?.sets.find(r => r.number === row.number)?.result : undefined;
+            const previous = previousSession?.sets.find(r => r.number === row.number)?.result;
             const format = (r: typeof result) => {
               const m = r?.measurement;
               return r?.reps ? (m && 'value' in m ? displayPounds(m.value, m.unit) + ' lb × ' : '') + r.reps.value : '—';

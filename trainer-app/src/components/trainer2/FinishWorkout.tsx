@@ -1,4 +1,5 @@
 'use client';
+import { LoggerSheet } from './LoggerSheet';
 import { pilotLogger } from './studio';
 import { useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
@@ -20,7 +21,7 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
   const alive = useRef(false), flight = useRef(false), leaving = useRef(false);
   const confirmation = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!review) return;
+    if (!review || pilotLogger) return;
     confirmation.current?.focus({ preventScroll: true });
     confirmation.current?.scrollIntoView?.({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }, [review]);
@@ -85,6 +86,11 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
     if (!review || blocked || busy) return;
     finish(review);
   }
+  function keepWorking() {
+    if (busy || pending) return;
+    setReview(null);
+    onLock(false);
+  }
   const unknown = review ? unrecordedTargets(review).filter(t => !t.skipped) : [];
   if (execution.lifecycle !== 'Open' && !pending && !message) return null;
   return <form id={finishFormId(executionId)} onSubmit={e => { e.preventDefault(); begin(); }} className="space-y-3 rounded-xl border border-slate-300 p-4" aria-label="Finish workout">
@@ -96,12 +102,21 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
       finally { setBusy(false); }
     }}>Review latest values</button>}
     {pending ? <button type="button" className={control} disabled={busy} onClick={() => void submit(pending)}>{busy ? 'Finishing…' : 'Check finish again'}</button> :
-      execution.lifecycle === 'Open' && (review ? <>
-        {pilotLogger && <h2 className="text-lg font-semibold">Review workout · {review.results.filter(r => r.result).length} logged · {unrecordedTargets(review).filter(t => t.skipped).length} skipped</h2>}
+      execution.lifecycle === 'Open' && (review ? pilotLogger ?
+        <LoggerSheet title="Review workout" close={keepWorking}>
+          <strong>{review.initial.occurrence.name}</strong>
+          <section>
+            {review.results.filter(r => r.result).length} logged · {unrecordedTargets(review).filter(t => t.skipped).length} skipped · {unknown.length} remaining
+          </section>
+          <p>{unknown.length ? 'Finishing leaves the remaining sets unrecorded. No results will be added.' : 'Your resolved sets are saved.'}</p>
+          {message && <p role="alert">{message}</p>}
+          <button type="button" data-primary disabled={blocked || busy} onClick={confirm}>{unknown.length ? 'Finish anyway' : 'Finish & go home'}</button>
+          <button type="button" onClick={keepWorking}>Keep working</button>
+        </LoggerSheet> : <>
         <p>{unknown.length} {unknown.length === 1 ? 'set is' : 'sets are'} still unresolved.</p>
         <p>{unknown.length ? 'Finish anyway to skip the remaining sets, or keep working. No performed results will be added.' : 'Your resolved sets are saved. Finish to return to Home.'}</p>
         <button type="button" ref={confirmation} className={`${control} ${styles.primary}`} disabled={blocked || busy} onClick={confirm}>{unknown.length ? 'Finish anyway' : 'Finish & go home'}</button>
-        <button type="button" className={control} disabled={busy} onClick={() => { setReview(null); onLock(false); }}>Keep working</button></> :
+        <button type="button" className={control} disabled={busy} onClick={keepWorking}>Keep working</button></> :
         <button type="submit" className="rounded-xl bg-black px-5 py-3 font-semibold text-white" disabled={blocked || !ready}>{pilotLogger ? 'Review workout' : 'Finish workout'}</button>)}
   </form>;
 }

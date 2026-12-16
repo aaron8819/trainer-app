@@ -84,6 +84,9 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
 }) {
   const [platesOpen, setPlatesOpen] = useState(false);
   const [reopening, setReopening] = useState(false);
+  // A confirmed Undo may suggest the previous values again, never a saved result.
+  const [undone, setUndone] = useState<{ actionId: string; result: PerformedResult }>();
+  const suggestion = pilot && !saved?.result && saved?.actionId === undone?.actionId ? undone?.result : undefined;
   const [clearing, setClearing] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null), [ready, setReady] = useState(false);
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
@@ -139,6 +142,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
   useEffect(() => { onInputState?.(targetId, !ready || !!draft); }, [ready, draft, targetId, onInputState]);
   function cancel() { if (store(null)) { setMessage(''); setTimeout(() => editButton.current?.focus(), 0); } }
   function initialForm(): Form {
+    if (suggestion) return formFor(suggestion);
     const f = formFor(saved?.result);
     if (exercise?.kind === 'catalogSnapshot' && exercise.catalogFacts && !saved?.result?.reps) f.basis = exercise.repBasis;
     if (saved?.result?.measurement || saved?.result?.loggingOptions) return f;
@@ -195,10 +199,10 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     const form = initialForm(), prior = preceding?.find(r => r.result)?.result;
     // An explicit prescription is exact intent, not a rounded history suggestion.
     // Reuse unchanged-measurement preservation after converting its display to lb.
-    const carriedMeasurement = !saved && prior?.measurement && prescription && exercise &&
+    const carriedMeasurement = suggestion?.measurement ?? (!saved && prior?.measurement && prescription && exercise &&
       (!prior.reps || prior.reps.basis === form.basis) && compatibleSetOptions(prior, prescription, exercise) && prior.measurement.kind === form.kind && (prior.measurement.kind !== 'externalLoad' || (prior.measurement.convention === form.convention && prior.measurement.zeroMeaning === form.zeroMeaning))
       ? prior.measurement : !saved && (number === 1 || sessionAdded)
-        ? prescription?.measurement ?? undefined : undefined;
+        ? prescription?.measurement ?? undefined : undefined);
     return { ...(assignment ? { assignment } : {}), form, ...(skipped ? { skipActionId: skipped.actionId } : {}), base: saved ?? null, pending: null, conflict: false, ...(carriedMeasurement ? { carriedMeasurement } : {}) };
   }
   function begin() { store(initialDraft()); setMessage(''); }
@@ -268,7 +272,10 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
         setMessage('Saved');
         if (command.commandType === 'RecordSetResult' && latest.version === 1 && latest.actionId === command.actionId) onRecorded?.(latest);
         const current = latest.actionId === command.actionId && latest.version === outcome.result.version;
-        if (pilot && current && saved && !latest.result && !command.intent.result) pilot.onClear(saved.actionId);
+        if (pilot && current && saved?.result && !latest.result && !command.intent.result) {
+          pilot.onClear(saved.actionId);
+          if (command.commandType === 'CorrectSetResult' && command.intent.reason === 'Accidental set entry') setUndone({ actionId: latest.actionId, result: saved.result });
+        }
         const reentered = pilot && current && saved && !saved.result && command.commandType === 'CorrectSetResult';
         if ((command.commandType === 'RecordSetResult' || reentered) && command.intent.result && latest.result && latest.version === outcome.result.version) confirmed?.(results);
       }
@@ -290,7 +297,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
         store(null); setMessage('Results are up to date. No values changed.'); return;
       }
       const result = clear ? null : parseForm(d.form, untouched ? retained : undefined);
-      if (!d.base && !result?.reps) { setMessage('Enter reps to log a set. Load may be left blank.'); return; }
+      if ((!d.base || (pilot && !d.base.result)) && !result?.reps) { setMessage('Enter reps to log a set. Load may be left blank.'); return; }
       if (result && d.base?.result && canonicalJson(result) === canonicalJson(d.base.result)) {
         store(null); setMessage('Results are up to date. No values changed.'); return;
       }
@@ -439,7 +446,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
 
       {loadTip && <p className="text-sm text-slate-600">{loadTip}</p>}
       <div ref={actionBar} className={activePanel ? styles.actions : 'flex flex-wrap gap-2'}>
-      {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button aria-describedby={activePanel && studioEnabled && !saved && !draft?.base && !draft?.pending ? summaryId : undefined} className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || (!draft?.base && !saved && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel && studioEnabled ? <>{pilot && <span aria-hidden="true">✓　</span>}Log set<span aria-hidden="true"> {number}{f.reps && <small className="ml-3 font-medium">{f.load && f.load + ' × '}{f.reps}{f.rir !== '' && ' · ' + f.rir + ' RIR'}</small>}</span>
+      {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button aria-describedby={activePanel && studioEnabled && !saved && !draft?.base && !draft?.pending ? summaryId : undefined} className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || ((pilot ? !saved?.result : !draft?.base && !saved) && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel && studioEnabled ? <>{pilot && <span aria-hidden="true">✓　</span>}Log set<span aria-hidden="true"> {number}{f.reps && <small className="ml-3 font-medium">{f.load && f.load + ' × '}{f.reps}{f.rir !== '' && ' · ' + f.rir + ' RIR'}</small>}</span>
         <span hidden id={summaryId}>{'Set ' + number + '. '}{f.reps && (f.load ? f.load + ' lb for ' : '') + f.reps + ' reps.'}{f.rir !== '' && ' ' + f.rir + ' RIR.'}</span></> : activePanel ? 'Log set' : 'Record set'}</button>}
       {pilot && !draft?.pending && !draft?.conflict && <>
         {draft ? <button type="button" onClick={cancel}>Discard draft</button> :

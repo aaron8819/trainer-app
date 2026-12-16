@@ -60,7 +60,7 @@ it('undo corrects the exact performed set and re-entry advances without recordin
     commandType: 'CorrectSetResult', expected: { resultVersion: 1, performedSetId }, intent: { result: null },
   });
   view.rerender(<SetResultRow {...props} saved={latest} />);
-  fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '6' } });
+  expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('6');
   fireEvent.click(screen.getByText('Update set'));
   await waitFor(() => expect(advance).toHaveBeenCalledOnce());
   expect(recorded).not.toHaveBeenCalled();

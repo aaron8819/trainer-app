@@ -54,4 +54,3 @@ released Studio logger. No new route, migration, cloud preference, or plan write
 Use a sample workout to check a normal full session, correction and re-entry, a draft
 across queue changes, setup, plate guide, cancellation, skip and partial completion.
 Real-device keyboard, offline recovery and hosted qualification remain release checks.
-

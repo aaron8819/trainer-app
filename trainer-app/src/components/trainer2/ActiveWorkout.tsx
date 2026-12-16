@@ -378,7 +378,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       {active && <EquipmentResistance exercise={active.position.exercise} />}
       {studioEnabled && active ? <div className={styles.progress}>
         <div>{exerciseIndex + 1} / {exercises.length}
-          <span>{resultsById.has(active.id) ? 'Edit saved set' : count + ' logged'} ▾</span>
+          <span>{(pilotLogger ? resultsById.get(active.id)?.result : resultsById.has(active.id)) ? 'Edit saved set' : count + ' logged'} ▾</span>
           <select aria-label="Jump to exercise" disabled={locked || swapActive} value={active.positionId}
             onChange={e => {
               const item = exercises.find(({ row }) => row.positionId === e.target.value);
@@ -402,7 +402,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
         <span> · {({ barbellTotal: 'lb total', perImplement: 'lb each', machineDisplayed: 'lb stack', machinePlatesPerArm: 'lb per arm',
           machineAddedPlatesTotal: 'lb plates', smithPlatesTotal: 'lb Smith plates', addedExternal: 'lb added', bodyweightOnly: 'bodyweight',
           displayedAssistance: 'lb assistance' })[active.position.exercise.convention]}</span>}{!studioEnabled && !active.target.measurement && active.number === 1 && execution.firstSetLoads?.some(h => h.positionId === active.position.id) && ' · Last time'}</p>}
-      {studioEnabled && <div className={pilotLogger ? styles.coachGroup : undefined}>
+      {studioEnabled && <div className={pilotLogger ? styles.coachGroup : 'contents'}>
         {toolbar}
         {active && (!staleHistory && 'sourceKey' in active.position && active.position.sourceKey && active.position.exercise.kind === 'catalogSnapshot' &&
           active.target.required && active.target.classification === 'working' &&

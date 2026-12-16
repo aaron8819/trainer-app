@@ -364,3 +364,10 @@
 
 .coachGroup { display:flex; flex-direction:column; }
 .coachGroup > [data-coach] { order:-1; }
+
+.screen .pilotSheet>div>section { border-radius:14px; background:var(--line); font-weight:600; padding:14px; }
+.screen .queue[data-pilot] dialog[aria-label="Add exercise"],
+.screen .card[data-pilot] dialog[aria-label="Swap exercise"] {
+  margin:auto auto 0; width:min(100%,520px); max-width:100%; max-height:90dvh;
+  border-radius:22px 22px 0 0; padding-bottom:max(16px,env(safe-area-inset-bottom));
+}

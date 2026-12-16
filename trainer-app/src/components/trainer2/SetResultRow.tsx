@@ -93,6 +93,36 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
   const [reviewed, setReviewed] = useState<{ latest: SavedSetResult | null } | null>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const actionBar = useRef<HTMLDivElement>(null);
+  const fields = useRef<HTMLDivElement>(null);
+  const pilotActive = !!pilot && active;
+  useEffect(() => {
+    if (!pilotActive) return;
+    const viewport = window.visualViewport;
+    let frame: number | undefined;
+    function revealInput() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const field = document.activeElement;
+        if (!(field instanceof HTMLInputElement) || !fields.current?.contains(field)) return;
+        const bounds = field.getBoundingClientRect();
+        const top = viewport?.offsetTop ?? 0;
+        const height = viewport?.height ?? window.innerHeight;
+        // Leave room for the floating timer and the step buttons. Never focus a field on navigation.
+        if (bounds.top < top + 82 || bounds.bottom > top + height - 58) {
+          window.scrollBy({ top: bounds.top + bounds.height / 2 - top - height / 2, behavior: 'instant' });
+        }
+      });
+    }
+    window.addEventListener('resize', revealInput);
+    viewport?.addEventListener('resize', revealInput);
+    document.addEventListener('focusin', revealInput);
+    return () => {
+      window.removeEventListener('resize', revealInput);
+      viewport?.removeEventListener('resize', revealInput);
+      document.removeEventListener('focusin', revealInput);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [pilotActive]);
   useEffect(() => {
     if (!activePanel || !active) return;
     const viewport = window.visualViewport;
@@ -411,7 +441,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
         {!['unspecified', 'bodyweight'].includes(f.kind) &&
           (!pilot || exercise?.kind !== 'catalogSnapshot' || f.kind !== exercise.loadKind || prescription?.measurement ||
             (f.kind === 'externalLoad' && f.convention !== exercise.convention)) && loadCaption}
-        <div className={styles.pilotFields}>
+        <div ref={fields} className={styles.pilotFields}>
           {!['unspecified', 'bodyweight'].includes(f.kind) && <div>
             {input('load','Actual load')}
             <div><button type="button" aria-label={"Decrease load by " + weightStep + " lb"} onClick={() => adjust('load', -weightStep)}>−{pilot && weightStep}</button>

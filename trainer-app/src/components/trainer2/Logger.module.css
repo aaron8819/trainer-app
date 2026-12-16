@@ -319,3 +319,48 @@
 .screen[data-studio] .setHeading + .repeat {margin-block:0;min-height:46px}
 .screen[data-studio] .repeat + p {margin-top:0}
 .screen[data-studio] .card details[data-coach] {margin-top:0}
+
+/* Opt-in Studio workout */
+.screen[data-studio] .card[data-pilot] { position:relative; padding:12px 14px; }
+.card[data-pilot] .progress { margin:0 0 6px; font-size:13px; }
+.card[data-pilot] .progress>div:first-child { min-height:34px; }
+.notice { position:absolute; top:7px; left:50%; transform:translateX(-50%); z-index:2; }
+.notice button { min-height:44px; color:var(--muted); font-size:12px; }
+.notice u { margin-left:4px; color:var(--ink); text-underline-offset:3px; }
+.screen[data-studio] .card[data-pilot] .setTable { margin:0; }
+.screen .card[data-pilot] .setTable>button { min-height:36px; font-size:13px; }
+.card[data-pilot] [data-aim=true] { font-style:italic; font-weight:450; }
+.screen .card[data-pilot] .pilotFields button[aria-label*="load by"] { font-size:14px; white-space:nowrap; }
+.card[data-pilot] .pilotFields input { scroll-margin-block:110px; }
+.screen[data-studio] .card[data-pilot] .actions { display:flex; flex-wrap:wrap; justify-content:space-between; margin:0; padding:6px 0 0; }
+.screen[data-studio] .card[data-pilot] .actions > :first-child { flex-basis:100%; min-height:48px; }
+.screen[data-studio] .card[data-pilot] .actions > button:not(:first-child) { width:auto; min-height:44px; padding:0; border:0; font-size:14px; font-weight:600; color:var(--ink); }
+.lift { padding:8px 0 14px; border-block:1px solid var(--line); }
+.lift + .lift { border-top:0; }
+.lift>button { text-align:left; min-height:44px; font-weight:650; font-size:14px; }
+.lift>div { display:flex; flex-wrap:wrap; gap:10px; }
+.screen .lift>div>button { min-width:44px; min-height:44px; padding:0 6px; border:0; border-radius:12px; font-size:14px; font-weight:600; color:var(--ink); background:light-dark(#e4eee6,#25372f); }
+.screen .lift>div>button[aria-pressed=true] { background:light-dark(#18342c,#d4f67b); color:light-dark(white,#12251d); }
+.screen .lift>div>button[id^=add-] { font-size:20px; border:1px dashed var(--muted); background:transparent; color:var(--muted); }
+.screen dialog.pilotSheet { margin:auto auto 0; width:min(100%,520px); max-width:100%; max-height:90dvh; border-radius:22px 22px 0 0; background:var(--pilot-card); color:var(--ink); padding:0; overflow:auto; overscroll-behavior:contain; }
+.pilotSheet::backdrop { background:#030d0acc; backdrop-filter:blur(5px); }
+.pilotSheet>div { display:grid; gap:14px; padding:16px 18px max(22px,env(safe-area-inset-bottom)); }
+.pilotSheet header { display:flex; align-items:center; justify-content:space-between; font-weight:700; font-size:19px; }
+.pilotSheet header button { width:44px; height:44px; border-radius:12px; background:var(--line); font-size:22px; }
+.pilotSheet p { color:var(--muted); font-size:14px; }
+.pilotSheet>div>label { display:grid; gap:6px; font-size:12px; font-weight:650; text-transform:uppercase; }
+.screen .pilotSheet>div>label :is(textarea,input,select) { border:1px solid var(--line); width:100%; padding:12px; min-height:50px; font-size:16px; border-radius:12px; background:light-dark(#f0f5ef,#21332b); color:var(--ink); }
+.pilotSheet>div>button { min-height:46px; text-align:left; border-bottom:1px solid var(--line); }
+.screen .pilotSheet button[data-primary] { border-radius:16px; background:light-dark(#18342c,#d4f67b); color:light-dark(white,#12251d); font-weight:650; text-align:center; min-height:52px; }
+
+
+.screen .card[data-pilot] .setHeading { min-height:42px; }
+.screen .card[data-pilot] .repeat { min-height:40px; }
+.screen .card[data-pilot] .setHeading button { min-height:44px; }
+.screen .card[data-pilot] .pilotFields { margin-block:0; }
+.screen[data-studio] .card[data-pilot] .actions { margin-top:2px; }
+.screen .card[data-pilot] .exerciseTools { gap:2px; }
+.screen .card[data-pilot] .setTable>div button { min-height:34px; text-decoration:none; }
+
+.coachGroup { display:flex; flex-direction:column; }
+.coachGroup > [data-coach] { order:-1; }

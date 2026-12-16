@@ -1,4 +1,5 @@
 'use client';
+import { pilotLogger } from './studio';
 import { useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { finishExecutionCommand, finishResponse, reviewedResults, unrecordedTargets, type FinishExecutionCommand } from '@/lib/trainer2-contracts/workout-finish';
@@ -67,7 +68,7 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
   }
   function begin() {
     if (blocked || !ready || pending || busy || execution.lifecycle !== 'Open') return;
-    if (unrecordedTargets(execution).every(t => t.skipped)) {
+    if (!pilotLogger && unrecordedTargets(execution).every(t => t.skipped)) {
       setMessage('');
       finish(execution);
       return;
@@ -95,10 +96,12 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
       finally { setBusy(false); }
     }}>Review latest values</button>}
     {pending ? <button type="button" className={control} disabled={busy} onClick={() => void submit(pending)}>{busy ? 'Finishing…' : 'Check finish again'}</button> :
-      execution.lifecycle === 'Open' && (review ? <><p>{unknown.length} {unknown.length === 1 ? 'set is' : 'sets are'} still unresolved.</p>
+      execution.lifecycle === 'Open' && (review ? <>
+        {pilotLogger && <h2 className="text-lg font-semibold">Review workout · {review.results.filter(r => r.result).length} logged · {unrecordedTargets(review).filter(t => t.skipped).length} skipped</h2>}
+        <p>{unknown.length} {unknown.length === 1 ? 'set is' : 'sets are'} still unresolved.</p>
         <p>{unknown.length ? 'Finish anyway to skip the remaining sets, or keep working. No performed results will be added.' : 'Your resolved sets are saved. Finish to return to Home.'}</p>
         <button type="button" ref={confirmation} className={`${control} ${styles.primary}`} disabled={blocked || busy} onClick={confirm}>{unknown.length ? 'Finish anyway' : 'Finish & go home'}</button>
         <button type="button" className={control} disabled={busy} onClick={() => { setReview(null); onLock(false); }}>Keep working</button></> :
-        <button type="submit" className="rounded-xl bg-black px-5 py-3 font-semibold text-white" disabled={blocked || !ready}>Finish workout</button>)}
+        <button type="submit" className="rounded-xl bg-black px-5 py-3 font-semibold text-white" disabled={blocked || !ready}>{pilotLogger ? 'Review workout' : 'Finish workout'}</button>)}
   </form>;
 }

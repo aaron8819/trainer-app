@@ -35,3 +35,23 @@ Trainer 2 remains the only writer. No data import, acceptance, schema change, ac
 4. Keep the prior build available. Stop rollout if a confirmed set disappears, retry duplicates an action, prescriptions change unexpectedly, account access differs or the logger cannot resume. Restore the previous build and preserve pending device data. Follow the existing recovery procedure before retrying.
 
 A hosted deployment, a database-backed rehearsal and retiring the personal beta each require their own explicit scope. Component tests cover synthetic data only.
+## Pilot logger implementation target
+
+The approved mobile design is opt-in. Build with both `NEXT_PUBLIC_TRAINER_STUDIO=1` and
+`NEXT_PUBLIC_TRAINER_PILOT_LOGGER=1`. Omitting the second flag and rebuilding selects the
+released Studio logger. No new route, migration, cloud preference, or plan write is required.
+
+| Journey | Acceptance criteria |
+| --- | --- |
+| Start and resume | Show the current exercise, progress, previous work, coach, and a compact editor. Keep recovered drafts and results ahead of suggestions. Never save from a render or timer. |
+| Enter a set | Use a compatible working target when available. Keep the entered load on mismatches. Require an explicit tap. Weight buttons use the saved step or 2.5 lb. Manual values remain editable. |
+| Correct a mistake | Offer Undo for five seconds after first-record confirmation when no draft is pending. Use the existing version-checked clear command. Dismiss only its own rest event. Re-entry advances after confirmation and remains a correction. |
+| Navigate | Keep drafts by target ID. Do later moves the exercise to the end of this view. Mark extras with +. The queue and editor share one addition controller per exercise. |
+| Add a set | Allow cancellation before confirmation. A confirmed addition is an immutable session fact. Use Skip set afterward. Never delete it or change the accepted plan. |
+| Setup | Save cue, increment and rest by existing browser/account/exercise key. Notes are tab-local. The workout timer default is temporary and exercise-specific rest takes priority. |
+| Finish | Review confirmed counts and unresolved work even after the final set. Keep working returns to the logger. Existing finish and recovery contracts remain authoritative. |
+
+Use a sample workout to check a normal full session, correction and re-entry, a draft
+across queue changes, setup, plate guide, cancellation, skip and partial completion.
+Real-device keyboard, offline recovery and hosted qualification remain release checks.
+

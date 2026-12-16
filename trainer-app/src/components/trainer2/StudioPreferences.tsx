@@ -1,3 +1,5 @@
+import { LoggerSheet } from './LoggerSheet';
+import { pilotLogger } from './studio';
 import { OpeningReference } from './OpeningReference';
 import { StudioIcon } from './StudioIcon';
 import { useState } from 'react';
@@ -8,7 +10,7 @@ import { exerciseTitle } from './exercise-title';
 import { targetGroups } from './training-summary';
 import { loadLabel } from './pound-display';
 
-export function ExercisePreferences({ storageKey, onSave, noteKey }: { noteKey: string; storageKey: string; onSave: () => void }) {
+export function ExercisePreferences({ storageKey, onSave, noteKey, title, loads }: { title?: string; loads?: string[]; noteKey: string; storageKey: string; onSave: () => void }) {
   const [panel, show] = useState<'note' | 'setup' | null>(null);
   const [note, write] = useState(() => {
     try { return sessionStorage.getItem(noteKey) ?? ''; } catch { return ''; }
@@ -21,12 +23,39 @@ export function ExercisePreferences({ storageKey, onSave, noteKey }: { noteKey: 
       localStorage.setItem(storageKey, JSON.stringify(setupSchema.parse(setup)));
       onSave();
       report('Saved on this device');
+      if (pilotLogger) show(null);
     } catch { report('Could not save on this device'); }
   }
   return <>
       <button type="button" aria-expanded={panel === 'note'} onClick={() => show(panel === 'note' ? null : 'note')}>Note{note && ' •'}</button>
       <button type="button" aria-expanded={panel === 'setup'} onClick={() => show(panel === 'setup' ? null : 'setup')}>Setup</button>
-    {panel === 'note' && <label className="block py-2">Workout note · this tab only
+    {pilotLogger && panel && <LoggerSheet title={panel === 'note' ? 'Workout note' : 'Exercise setup'} close={() => {
+      set(readSetup(storageKey)); report(''); show(null);
+    }}>
+      <strong>{title}</strong>
+      {panel === 'note' ? <label>Only in this workout tab
+        <textarea maxLength={500} value={note} onChange={e => {
+          const value = e.target.value;
+          write(value);
+          try { sessionStorage.setItem(noteKey, value); fail(false); } catch { fail(true); }
+        }} />
+        {failed && <span role="alert">Storage unavailable. Leaving this exercise will discard this edit.</span>}
+      </label> : <>
+        <p>Saved in this browser for future workouts with the same exercise and equipment.</p>
+        <label>Pinned setup<textarea maxLength={300} placeholder="Seat 4, neutral grip" value={setup.cue}
+          onChange={e => set({ ...setup, cue: e.target.value })} /></label>
+        {!!loads?.length && <section><strong>Recent loads · lb</strong><p>{loads.join(' · ')}</p></section>}
+        <label>Weight step · lb<input type="number" inputMode="decimal" min="2.5" step="2.5" max="100"
+          placeholder="Default · 2.5" defaultValue={setup.increment || "2.5"} onChange={e => set({ ...setup, increment: e.target.value })}/></label>
+        <label>Rest after each set<select value={setup.rest}
+          onChange={e => set({ ...setup, rest: setupSchema.shape.rest.parse(e.target.value) })}>
+          {setupSchema.shape.rest.options.map(n => <option key={n} value={n}>{n === '' ? 'Use default' : n === '0' ? 'Off' : n + ' seconds'}</option>)}
+        </select></label>
+        <button type="button" data-primary onClick={() => setupSchema.safeParse(setup).success ? save() : report('Choose a weight step from 0.25 to 100 lb in quarter-pound units.')}>Save setup</button>
+        <p role="status">{status}</p>
+      </>}
+    </LoggerSheet>}
+    {!pilotLogger && panel === 'note' && <label className="block py-2">Workout note · this tab only
       <textarea className="block w-full rounded-lg border p-2" maxLength={500} value={note} onChange={e => {
         const value = e.target.value;
         write(value);
@@ -35,7 +64,7 @@ export function ExercisePreferences({ storageKey, onSave, noteKey }: { noteKey: 
       }} />
       {failed && <span role="alert">Storage unavailable. Leaving this exercise will discard this edit.</span>}
     </label>}
-    {panel === 'setup' && <div className="my-2 rounded-xl border p-3" onChange={() => report('')}>
+    {!pilotLogger && panel === 'setup' && <div className="my-2 rounded-xl border p-3" onChange={() => report('')}>
     <label className="block py-2">Pinned cue · this device
       <textarea className="block w-full rounded-lg border p-2" maxLength={300} value={setup.cue}
         onChange={e => set({ ...setup, cue: e.target.value })} />
@@ -49,7 +78,7 @@ export function ExercisePreferences({ storageKey, onSave, noteKey }: { noteKey: 
     <label className="block">Available increment
       <select className="m-2 min-h-11 rounded-lg border" value={setup.increment}
         onChange={e => set({ ...setup, increment: setupSchema.shape.increment.parse(e.target.value) })}>
-        {setupSchema.shape.increment.options.map(n => <option key={n} value={n}>{n ? n + ' lb' : 'Ask each time'}</option>)}
+        {Array.from(new Set(['', '0.5', '1', '1.25', '2', '2.5', '5', '10', '15', '20', setup.increment])).map(n => <option key={n} value={n}>{n ? n + ' lb' : 'Ask each time'}</option>)}
       </select>
     </label>
     <button type="button" onClick={save} className="underline">Save setup</button>

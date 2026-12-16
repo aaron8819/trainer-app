@@ -6,6 +6,7 @@ import { skipSetCommand, skipSetResponse, type SkipSetCommand, type SetSkip } fr
 import { assignmentBinding, type AssignmentBinding } from '@/lib/trainer2-contracts/exercise-swap';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { useEffect, useRef, useState } from 'react';
+import { LoggerSheet } from './LoggerSheet';
 import { createPortal } from 'react-dom';
 import { compatibleCatalogResult, compatibleStartingLoad, compatibleSetOptions, startingPounds } from '@/lib/engine/trainer2/logging-prefill';
 import { pounds, loadLabel } from './pound-display';
@@ -54,7 +55,15 @@ export function resultLabel(r: PerformedResult | null) {
   if (!r) return 'Cleared as erroneous · no current performed result';
   return `${loadLabel(r.measurement)} × ${r.reps ? `${r.reps.value}${r.reps.basis === 'perSide' ? ' per side' : r.reps.basis === 'alternating' ? ' alternating' : ''}` : 'reps unspecified'} · ${r.rir === null ? 'RIR unspecified' : `${r.rir} RIR`}`;
 }
-export function SetResultRow({ previous, setCount, restSeconds, opening, rack = defaultRack, onRack, optionsMount, sessionAdded = false, assignment, accountId, ownershipEpoch, executionId, targetId, number, saved, refresh, readOnly = false, locked = false, onInputState, historical = false, history = [], finishVersion, retainedOnly = false, prescription, exercise, active = true, activePanel = false, onSubmission, preceding, onRecorded, firstSetLoad, rememberedOptions, skipped, refreshExecution, onReturn }: {
+type PilotControls = {
+  goal: import('./WorkoutCoach').WorkingGoal;
+  step: number; extra: boolean; openTimer: () => void;
+  later?: () => void; add: () => void;
+  notice: HTMLElement | null; undo: () => void; onClear: (event: string) => void;
+};
+
+export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, rack = defaultRack, onRack, optionsMount, sessionAdded = false, assignment, accountId, ownershipEpoch, executionId, targetId, number, saved, refresh, readOnly = false, locked = false, onInputState, historical = false, history = [], finishVersion, retainedOnly = false, prescription, exercise, active = true, activePanel = false, onSubmission, preceding, onRecorded, firstSetLoad, rememberedOptions, skipped, refreshExecution, onReturn }: {
+  pilot?: PilotControls;
   optionsMount?: HTMLElement | null;
   sessionAdded?: boolean;
   assignment?: AssignmentBinding;
@@ -167,6 +176,19 @@ export function SetResultRow({ previous, setCount, restSeconds, opening, rack = 
       f.reps = p.reps; f.load = p.load;
       if (!prior.result.measurement && f.kind === 'bodyweight') f.kind = 'unspecified';
     }
+    const goal = pilot?.goal;
+    const index = goal?.targetIds.indexOf(targetId) ?? -1;
+    const reps = goal?.reps?.[index];
+    if (reps && !skipped && !sessionAdded && !opening && prescription && exercise &&
+      prescription.reps.basis === f.basis && reps >= prescription.reps.min && reps <= prescription.reps.max) {
+      const load = goal?.load;
+      if (load && 'value' in load && load.unit === 'lb' && load.kind === f.kind &&
+        (load.kind !== 'externalLoad' || (load.convention === f.convention && load.zeroMeaning === f.zeroMeaning)) &&
+        (!f.load || Number(f.load) === Number(load.value))) {
+        f.load = String(load.value);
+        f.reps = String(reps);
+      } else if (f.kind === 'bodyweight' && !load) f.reps = String(reps);
+    }
     return f;
   }
   function initialDraft(): Draft {
@@ -245,7 +267,10 @@ export function SetResultRow({ previous, setCount, restSeconds, opening, rack = 
         sessionStorage.removeItem(suggestionKey); setClearing(false);
         setMessage('Saved');
         if (command.commandType === 'RecordSetResult' && latest.version === 1 && latest.actionId === command.actionId) onRecorded?.(latest);
-        if (command.commandType === 'RecordSetResult' && command.intent.result && latest.result && latest.version === outcome.result.version) confirmed?.(results);
+        const current = latest.actionId === command.actionId && latest.version === outcome.result.version;
+        if (pilot && current && saved && !latest.result && !command.intent.result) pilot.onClear(saved.actionId);
+        const reentered = pilot && current && saved && !saved.result && command.commandType === 'CorrectSetResult';
+        if ((command.commandType === 'RecordSetResult' || reentered) && command.intent.result && latest.result && latest.version === outcome.result.version) confirmed?.(results);
       }
     } catch { if (alive.current) setMessage('Save could not be confirmed. Check again with the original request.'); }
     finally { flight.current = false; if (alive.current) setBusy(false); }
@@ -317,11 +342,25 @@ export function SetResultRow({ previous, setCount, restSeconds, opening, rack = 
     change(field, String(Math.min(field === 'reps' ? 1000 : field === 'rir' ? 10 : 999999999, Math.max(0, Math.round((Number(value || 0) + delta) * 1e6) / 1e6))));
   }
   const loadCaption = f && (<p className={fieldLabel}>{f.kind === 'externalLoad' ? f.convention === 'machineAddedPlatesTotal' ? 'Total plates added (lb) · excludes starting resistance' : f.convention === 'machinePlatesPerArm' ? 'Plates added per arm (lb)' : f.convention === 'smithPlatesTotal' ? 'Total plates added (lb) · excludes Smith bar' : f.convention === 'barbellTotal' ? 'Barbell total (lb)' : f.convention === 'perImplement' ? exercise?.kind === 'catalogSnapshot' && exercise.equipment.some(e => /dumbbell/i.test(e)) ? 'Per dumbbell (lb)' : 'Per implement (lb)' : 'Machine weight (lb)' : f.kind === 'addedLoad' ? 'Added load (lb)' : 'Assistance (lb) · more lbs = easier'}{f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <span className={styles.fieldHint}>Include the bar</span>}</p>);
-  const input = (field: 'reps' | 'load' | 'rir', label: string) => <label className="grid gap-1 text-sm">{field === 'load' ? 'Weight (lb)' : field === 'reps' ? `Reps${f?.basis === 'perSide' ? perSideLabel : f?.basis === 'alternating' ? ' alternating' : ''}` : activePanel && studioEnabled ? 'RIR' : 'Actual RIR (optional)'}<input autoFocus={historical && field === 'reps'} onFocus={e => e.currentTarget.select()}
-    className={control} aria-required={activePanel && field === 'reps' && !saved || undefined} aria-describedby={activePanel && field === 'load' && suggestedLoad !== null ? hintId : undefined} aria-label={`Set ${number} ${label}`} inputMode={field === 'reps' ? 'numeric' : 'decimal'}
+  const input = (field: 'reps' | 'load' | 'rir', label: string) => <label className="grid gap-1 text-sm">{field === 'load' ? 'Weight (lb)' : field === 'reps' ? `Reps${f?.basis === 'perSide' ? perSideLabel : f?.basis === 'alternating' ? ' alternating' : ''}` : activePanel && studioEnabled ? 'RIR' : 'Actual RIR (optional)'}<input enterKeyHint={pilot ? 'done' : undefined}
+    onKeyDown={e => { if (pilot && e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+    autoFocus={historical && field === 'reps'} onFocus={e => e.currentTarget.select()}
+    className={control} aria-required={activePanel && field === 'reps' && !saved || undefined} aria-describedby={!pilot && activePanel && field === 'load' && suggestedLoad !== null ? hintId : undefined} aria-label={`Set ${number} ${label}`} inputMode={field === 'reps' ? 'numeric' : 'decimal'}
     value={f![field]} onChange={e => change(field, e.target.value)} /></label>;
   // Retain recovery state by identity without rendering inactive forms.
-  if (!active || (retainedOnly && !draft)) return null;
+  const notice = pilot?.notice && saved?.result && !draft && !disabled && createPortal(
+    <button type="button" onClick={() => {
+      if (flight.current || currentDraft.current) return;
+      const correction = initialDraft();
+      correction.form.reason = 'Accidental set entry';
+      if (!store(correction)) return;
+      pilot.undo();
+      save(true);
+    }}>Logged <u>Undo</u></button>, pilot.notice);
+  if (!active || (retainedOnly && !draft)) return notice || null;
+  const weightStep = pilot?.step ?? 1;
+  const plateGuide = platesOpen && <PlateGuide weight={f?.load ?? ''} rack={rack}
+    onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total)); setPlatesOpen(false); }} />;
   const feedback = busy && draft?.pending ? 'Saving…' : message;
   const options = (draft || compact) && f ? (<fieldset disabled={disabled} className={styles.setOptions}><details className="text-sm"><summary className="min-h-11 cursor-pointer py-2 text-slate-500"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 3 .7-1h4.6L15 3l.5 2 2 .9 1.9-.6 2.3 4-.9 1.5v2.4l.9 1.5-2.3 4-1.9-.6-2 .9-.5 2-.7 1H9.7L9 21l-.5-2-2-.9-1.9.6-2.3-4 .9-1.5v-2.4l-.9-1.5 2.3-4 1.9.6 2-.9Z"/><circle cx="12" cy="12" r="3"/></svg>Set options</summary>
         <div className="grid grid-cols-2 gap-2">
@@ -341,16 +380,19 @@ export function SetResultRow({ previous, setCount, restSeconds, opening, rack = 
     {skipped && !saved && !compact && <div className="py-3"><p className="mb-2 text-sm">Skipped · no performed result</p><button className={control} disabled={locked || readOnly} onClick={() => setReopening(true)}>Log this set</button></div>}
     <p className={feedback ? styles.feedback : 'sr-only'} role="status"
       tabIndex={message ? 0 : undefined} aria-live="polite">{feedback}</p>
+    {notice}
     {(draft || compact) && f && <fieldset disabled={disabled} className="mt-2 space-y-3">
       <legend className="sr-only">{draft?.pending ? 'Pending confirmation' : 'Set values'}{draft?.base ? ` · editing v${draft.base.version}` : ''}</legend>
       {activePanel && studioEnabled ? <>
         <div className={styles.setHeading}>
-          <strong>Set {number} of {setCount ?? number}</strong>
+          <strong>{pilot?.extra ? 'Extra set' : 'Set'} {number} of {setCount ?? number}</strong>
           {f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <>
             <button type="button" className="min-h-11 px-3 underline" aria-expanded={platesOpen} onClick={() => setPlatesOpen(!platesOpen)} aria-label="Plate guide">Plates</button>
-            {platesOpen && <PlateGuide weight={f.load} rack={rack} onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total));setPlatesOpen(false); }} />}
+            {pilot && platesOpen ? <LoggerSheet title="Plate guide" close={() => setPlatesOpen(false)}>{plateGuide}</LoggerSheet> : plateGuide}
           </>}
-          {restSeconds !== undefined && <span>Rest {restSeconds ? Math.floor(restSeconds / 60) + ':' + String(restSeconds % 60).padStart(2,'0') : 'off'}</span>}
+          {pilot && restSeconds !== undefined ? <button type="button" aria-label="Rest timer" onClick={pilot.openTimer}>
+            ◷ {restSeconds ? Math.floor(restSeconds / 60) + ':' + String(restSeconds % 60).padStart(2,'0') : 'Off'}
+          </button> : restSeconds !== undefined && <span>Rest {restSeconds ? Math.floor(restSeconds / 60) + ':' + String(restSeconds % 60).padStart(2,'0') : 'off'}</span>}
         </div>
         {last && <div className={styles.repeat}>
           <span>Last · {last.load && last.load + ' × '}{last.reps}{last.rir !== '' && ' · ' + last.rir + ' RIR'}</span>
@@ -359,12 +401,14 @@ export function SetResultRow({ previous, setCount, restSeconds, opening, rack = 
             store({ ...initialDraft(), form: { ...f, load: last.load, reps: last.reps }, carriedMeasurement: previous?.measurement });
           }}>Repeat last</button>}
         </div>}
-        {!['unspecified', 'bodyweight'].includes(f.kind) && loadCaption}
+        {!['unspecified', 'bodyweight'].includes(f.kind) &&
+          (!pilot || exercise?.kind !== 'catalogSnapshot' || f.kind !== exercise.loadKind || prescription?.measurement ||
+            (f.kind === 'externalLoad' && f.convention !== exercise.convention)) && loadCaption}
         <div className={styles.pilotFields}>
           {!['unspecified', 'bodyweight'].includes(f.kind) && <div>
             {input('load','Actual load')}
-            <div><button type="button" aria-label="Decrease load by 1 lb" onClick={() => adjust('load', -1)}>−</button>
-              <button type="button" aria-label="Increase load by 1 lb" onClick={() => adjust('load', 1)}>+</button></div>
+            <div><button type="button" aria-label={"Decrease load by " + weightStep + " lb"} onClick={() => adjust('load', -weightStep)}>−{pilot && weightStep}</button>
+              <button type="button" aria-label={"Increase load by " + weightStep + " lb"} onClick={() => adjust('load', weightStep)}>+{pilot && weightStep}</button></div>
           </div>}
           <div>{input('reps','Actual reps')}
             <div><button type="button" aria-label="Decrease reps" onClick={() => adjust('reps', -1)}>−</button>
@@ -395,11 +439,20 @@ export function SetResultRow({ previous, setCount, restSeconds, opening, rack = 
 
       {loadTip && <p className="text-sm text-slate-600">{loadTip}</p>}
       <div ref={actionBar} className={activePanel ? styles.actions : 'flex flex-wrap gap-2'}>
-      {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button aria-describedby={activePanel && studioEnabled && !saved && !draft?.base && !draft?.pending ? summaryId : undefined} className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || (!draft?.base && !saved && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel && studioEnabled ? <>Log set<span aria-hidden="true"> {number}{f.reps && <small className="ml-3 font-medium">{f.load && f.load + ' × '}{f.reps}{f.rir !== '' && ' · ' + f.rir + ' RIR'}</small>}</span>
+      {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button aria-describedby={activePanel && studioEnabled && !saved && !draft?.base && !draft?.pending ? summaryId : undefined} className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || (!draft?.base && !saved && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel && studioEnabled ? <>{pilot && <span aria-hidden="true">✓　</span>}Log set<span aria-hidden="true"> {number}{f.reps && <small className="ml-3 font-medium">{f.load && f.load + ' × '}{f.reps}{f.rir !== '' && ' · ' + f.rir + ' RIR'}</small>}</span>
         <span hidden id={summaryId}>{'Set ' + number + '. '}{f.reps && (f.load ? f.load + ' lb for ' : '') + f.reps + ' reps.'}{f.rir !== '' && ' ' + f.rir + ' RIR.'}</span></> : activePanel ? 'Log set' : 'Record set'}</button>}
-      {activePanel && (saved ? <button className="min-h-11 rounded-full border border-slate-300 px-3 text-sm font-medium" onClick={onReturn}>Return to active set</button> : !skipped && <button className="min-h-11 rounded-full border border-slate-300 px-3 text-sm font-medium" onClick={skip}>Skip set</button>)}
+      {pilot && !draft?.pending && !draft?.conflict && <>
+        {draft ? <button type="button" onClick={cancel}>Discard draft</button> :
+          !saved && !skipped && <button type="button" onClick={skip}>Skip set</button>}
+        {!saved && pilot.later && <button type="button" onClick={pilot.later}>Do later</button>}
+        <button type="button" onClick={pilot.add}>+ Add set</button>
+      </>}
+      {activePanel && (!pilot || saved) && (saved ? <button className="min-h-11 rounded-full border border-slate-300 px-3 text-sm font-medium" onClick={onReturn}>Return to active set</button> : !skipped && <button className="min-h-11 rounded-full border border-slate-300 px-3 text-sm font-medium" onClick={skip}>Skip set</button>)}
       </div>
-      {activePanel && studioEnabled && <>
+      {pilot && opening && !saved && !draft && exercise?.kind === 'catalogSnapshot' && f.kind === exercise.loadKind &&
+        (f.kind !== 'externalLoad' || f.convention === exercise.convention) &&
+        <button type="button" onClick={() => change('load', opening)}>Use chosen {opening} lb</button>}
+      {!pilot && activePanel && studioEnabled && <>
         {f.rir && !['0', '1', '2', '3', '4', '5'].includes(selectedRirPreset) && <p className={styles.retainedRir}>RIR: {f.rir} · outside picker presets</p>}
         <div className={styles.rir} aria-label="RIR presets">{['0','1','2','3','4','5'].map(value =>
           <button type="button" key={value} aria-label={value + ' RIR'} aria-pressed={selectedRirPreset === value}

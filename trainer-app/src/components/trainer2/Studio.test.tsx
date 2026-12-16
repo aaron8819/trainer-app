@@ -15,7 +15,7 @@ import { TrainingOverview } from './TrainingOverview';
 import { PlateGuide } from './PlateGuide';
 import { defaultRack } from './plate-math';
 
-vi.mock('./studio', () => ({ studioEnabled: true }));
+vi.mock('./studio', () => ({ studioEnabled: true, pilotLogger: false }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('previews every workout in the week without changing the saved prescription', () => {

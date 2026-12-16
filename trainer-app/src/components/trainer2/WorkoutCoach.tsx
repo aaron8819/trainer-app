@@ -1,5 +1,5 @@
 import { StudioIcon } from './StudioIcon';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { coachingEvidence, type CoachingEvidence } from '@/lib/trainer2-contracts/coaching';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { coachingGoal } from '@/lib/engine/trainer2/coaching';
@@ -8,7 +8,8 @@ import { type Rack, platePlan } from './plate-math';
 
 export type WorkingGoal = ReturnType<typeof coachingGoal>;
 
-export function WorkoutCoach({ execution, positionId, rack, increment, children }: {
+export function WorkoutCoach({ execution, positionId, rack, increment, children, onGoal }: {
+  onGoal?: (goal: WorkingGoal) => void;
   children?: (goal: WorkingGoal) => ReactNode; increment?: string; rack: Rack; execution: ExecutionRead; positionId: string }) {
   const [open, setOpen] = useState(false);
   const [attempt, retry] = useState(0);
@@ -31,10 +32,12 @@ export function WorkoutCoach({ execution, positionId, rack, increment, children 
     return () => controller.abort();
   }, [attempt, executionId, positionId]);
 
-  const goal = data && coachingGoal(execution, data, Number(step));
+  const goal = useMemo(() => data && coachingGoal(execution, data, Number(step)), [data, execution, step]);
   const bar = goal?.load?.kind === 'externalLoad' && goal.load.convention === 'barbellTotal' && goal.load.unit === 'lb';
   const unbuildable = bar && goal.increment === 'applied' && goal.load && 'value' in goal.load &&
     !platePlan(Number(goal.load.value), rack)?.exact;
+  const available = unbuildable ? null : goal;
+  useEffect(() => { onGoal?.(available); }, [onGoal, available]);
   const unavailable = failed || (!!data && !goal);
   const title = unavailable ? 'Coach unavailable' : unbuildable ? 'Check plate setup' : goal?.title ?? 'Checking targets…';
   return <>

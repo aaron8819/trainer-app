@@ -5,7 +5,8 @@ import { z } from 'zod';
 type Position = WorkoutIntent['positions'][number];
 export const setupSchema = z.object({
   cue: z.string().max(300), rest: z.enum(['', '0', '60', '90', '120', '180', '240']),
-  increment: z.enum(['', '0.5', '1', '1.25', '2', '2.5', '5', '10', '15', '20']),
+  increment: z.string().refine(value => value === '' ||
+    (/^\d+(\.\d+)?$/.test(value) && Number(value) > 0 && Number(value) <= 100 && Number.isInteger(Number(value) * 4))),
 });
 export const emptySetup = { cue: '', rest: '', increment: '' } as const;
 export function studioKey(accountId: string, epoch: number, scope: string) {

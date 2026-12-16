@@ -22,3 +22,17 @@
 .plateFields label { min-width:0; }
 .plateGuide .primary { width:100%; background:var(--lime);color:var(--ink);font-weight:700;margin-top:10px }
 .plateGuide .primary:disabled { opacity:.5 }
+
+/* The standalone guide is a white card. In the logger it shares the sheet surface. */
+dialog .plateGuide {
+  padding:0;
+  color:inherit;
+  background:transparent;
+  --soft:light-dark(#eaf1e2,#294439);
+  --ink:light-dark(#18342c,#ecf6ee);
+  --action:light-dark(#18342c,#d4f67b);
+  --on-action:light-dark(white,#14271b);
+}
+dialog .plateGuide > div { margin-bottom:12px; }
+dialog .plateGuide .primary { min-height:52px; background:var(--action); color:var(--on-action); }
+dialog .plateGuide small { display:block; font-size:13px; line-height:1.45; }

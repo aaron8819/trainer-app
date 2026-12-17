@@ -7,7 +7,7 @@ import { SetResultRow } from './SetResultRow';
 import { ExercisePreferences } from './StudioPreferences';
 import { readSetup, setupSchema } from './studio-preferences';
 
-vi.mock('./studio', () => ({ studioEnabled: true, pilotLogger: true }));
+vi.mock('./studio', () => ({ studioEnabled: true, pilotLogger: true, v6Logger: false }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); });
 
 it('saves setup locally, starts at 2.5 lb and accepts fractional equipment steps', () => {

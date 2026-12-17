@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID, webcrypto } from 'node:crypto';
 import { SetResultRow } from './SetResultRow';
+import { v6Logger } from './studio';
 import { catalog, catalogExercise } from '@/lib/engine/trainer2/catalog';
 import { performedResult, recordSetResultCommand, resultMutationCommand, historicalCorrectionCommand, type SavedSetResult } from '@/lib/trainer2-contracts/set-results';
 
@@ -17,6 +18,44 @@ beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('crypto', webcrypto); }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Explicit prescription load prefill', () => {
+  it.runIf(v6Logger)('shows reps without inventing a repeatable weight for an unmeasured prior set', async () => {
+    const exercise = catalogExercise(catalog.find(e => e.id === 't2:hack-squat-plates-added')!);
+    if (exercise.kind !== 'catalogSnapshot') throw new Error('Expected catalog snapshot');
+    const prescription = { id: props.targetId, classification: 'working' as const, required: true,
+      reps: { min: 8, max: 8, basis: exercise.repBasis }, measurement: null, rir: '2', restSeconds: '120' };
+    render(<SetResultRow {...props} activePanel exercise={exercise} prescription={prescription}
+      previous={{ measurement: null, reps: { value: 7, basis: 'total' }, rir: null }}
+      pilot={{ step: 5, extra: false, goal: null, notice: null, undo: vi.fn(), onClear: vi.fn(), openTimer: vi.fn(), add: vi.fn(), recover: vi.fn() }}
+      refresh={async () => []} />);
+    expect(await screen.findByText('Last · 7 reps · Weight not recorded')).toBeVisible();
+    expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Repeat last' })).toBeNull();
+  });
+
+  it.each(['', '0'])('submits an edited Pilot plate load of "%s" without restoring the kg prescription', async load => {
+    const exercise = catalogExercise(catalog.find(e => e.id === 't2:hack-squat-plates-added')!);
+    if (exercise.kind !== 'catalogSnapshot') throw new Error('Expected catalog snapshot');
+    const options = { kind: 'externalLoad', convention: 'machineAddedPlatesTotal', zeroMeaning: 'validZero' } as const;
+    const prescription = { id: props.targetId, classification: 'working' as const, required: true,
+      reps: { min: 8, max: 8, basis: exercise.repBasis }, measurement: { ...options, value: '10', unit: 'kg' as const },
+      rir: '2', restSeconds: '120' };
+    let submitted = '';
+    vi.stubGlobal('fetch', vi.fn((_url, init) => { submitted = init.body; return response(accepted(submitted)); }));
+    render(<SetResultRow {...props} activePanel exercise={exercise} prescription={prescription}
+      pilot={{ step: 5, extra: false, goal: null, notice: document.body, undo: vi.fn(), onClear: vi.fn(), openTimer: vi.fn(), add: vi.fn() }}
+      refresh={async () => [{ ...saved, actionId: JSON.parse(submitted).actionId, result: JSON.parse(submitted).intent.result }]} />);
+    const input = await screen.findByLabelText('Set 1 Actual load');
+    expect(input).toHaveValue('22.05');
+    fireEvent.change(input, { target: { value: load } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
+    await waitFor(() => expect(submitted).not.toBe(''));
+    const result = recordSetResultCommand.parse(JSON.parse(submitted)).intent.result;
+    expect(result.reps?.value).toBe(8);
+    expect(result.measurement).toEqual(load === '' ? null : { ...options, unit: 'lb', value: '0' });
+    if (load === '') expect(result.loggingOptions).toEqual(options);
+    expect(prescription.measurement).toEqual({ ...options, value: '10', unit: 'kg' });
+  });
+
   const external = { kind: 'externalLoad' as const, convention: 'machineDisplayed' as const, zeroMeaning: 'validZero' as const, value: '10', unit: 'kg' as const };
   const assistance = { kind: 'assistance' as const, convention: 'displayedAssistance' as const, zeroMeaning: 'noAssistance' as const, value: '10', unit: 'kg' as const };
   const added = { kind: 'addedLoad' as const, convention: 'addedExternal' as const, zeroMeaning: 'noAddedLoad' as const, value: '10', unit: 'kg' as const };

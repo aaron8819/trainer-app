@@ -4,8 +4,12 @@ import type { WorkoutIntent } from './training-summary';
 import { exerciseTitle } from './exercise-title';
 import styles from './TrainingOverview.module.css';
 
-export function SessionBudget({ workout }: { workout: WorkoutIntent }) {
-  const [minutes, setMinutes] = useState(45);
+export function SessionBudget({ workout, limit }: {
+  workout: WorkoutIntent;
+  limit?: { minutes: number; setMinutes: (value: number) => void };
+}) {
+  const [localMinutes, setLocalMinutes] = useState(45);
+  const { minutes, setMinutes } = limit ?? { minutes: localMinutes, setMinutes: setLocalMinutes };
   const [priority, setPriority] = useState('');
   const [requiredOnly, setRequiredOnly] = useState(false);
   const [choices, setChoices] = useState(new Map<string, StationChoice>());
@@ -20,7 +24,8 @@ export function SessionBudget({ workout }: { workout: WorkoutIntent }) {
     setChoices(next);
   }
   return <details id="studio-time" className={styles.budget}>
-    <summary>Time check · about {plan.full} min{requiredOnly && ' · required only'}</summary>
+    <summary>{limit ? 'Time & equipment' : 'Time check'} · about {plan.full} min{requiredOnly && ' · required only'}</summary>
+    {limit && <p className={styles.support}>Mark unavailable exercises Out to compare timing. Confirm any swaps in the workout.</p>}
     <p className={styles.support}>Preview only. Start opens the full workout ({prescribedSets} {prescribedSets === 1 ? 'set' : 'sets'}). Nothing is skipped automatically.</p>
     <div className={styles.meter}>
       <label>Time available

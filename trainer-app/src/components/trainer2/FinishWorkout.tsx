@@ -1,6 +1,6 @@
 'use client';
 import { LoggerSheet } from './LoggerSheet';
-import { pilotLogger } from './studio';
+import { pilotLogger, v6Shell } from './studio';
 import { useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { finishExecutionCommand, finishResponse, reviewedResults, unrecordedTargets, type FinishExecutionCommand } from '@/lib/trainer2-contracts/workout-finish';
@@ -110,12 +110,12 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
           </section>
           <p>{unknown.length ? 'Finishing leaves the remaining sets unrecorded. No results will be added.' : 'Your resolved sets are saved.'}</p>
           {message && <p role="alert">{message}</p>}
-          <button type="button" data-primary disabled={blocked || busy} onClick={confirm}>{unknown.length ? 'Finish anyway' : 'Finish & go home'}</button>
+          <button type="button" data-primary disabled={blocked || busy} onClick={confirm}>{unknown.length ? 'Finish anyway' : v6Shell ? 'Finish & review' : 'Finish & go home'}</button>
           <button type="button" onClick={keepWorking}>Keep working</button>
         </LoggerSheet> : <>
         <p>{unknown.length} {unknown.length === 1 ? 'set is' : 'sets are'} still unresolved.</p>
         <p>{unknown.length ? 'Finish anyway to skip the remaining sets, or keep working. No performed results will be added.' : 'Your resolved sets are saved. Finish to return to Home.'}</p>
-        <button type="button" ref={confirmation} className={`${control} ${styles.primary}`} disabled={blocked || busy} onClick={confirm}>{unknown.length ? 'Finish anyway' : 'Finish & go home'}</button>
+        <button type="button" ref={confirmation} className={`${control} ${styles.primary}`} disabled={blocked || busy} onClick={confirm}>{unknown.length ? 'Finish anyway' : v6Shell ? 'Finish & review' : 'Finish & go home'}</button>
         <button type="button" className={control} disabled={busy} onClick={keepWorking}>Keep working</button></> :
         <button type="submit" className="rounded-xl bg-black px-5 py-3 font-semibold text-white" disabled={blocked || !ready}>{pilotLogger ? 'Review workout' : 'Finish workout'}</button>)}
   </form>;

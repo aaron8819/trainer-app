@@ -1,9 +1,9 @@
 'use client';
 
-import { studioEnabled } from './studio';
+import { studioEnabled, v6Shell } from './studio';
 import { StudioIcon } from './StudioIcon';
 import Link from 'next/link';
-import { createContext, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useVisualViewportMetrics } from '@/lib/ui/use-visual-viewport-metrics';
 import styles from './Trainer2Shell.module.css';
@@ -51,7 +51,7 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
   const auth = pathname === '/trainer2/auth' || pathname?.startsWith('/trainer2/auth/');
   const logging = destination.logging && /^\/trainer2\/(?:dev\/executions|workout)\/[^/]+$/.test(pathname ?? '');
   return <div className={styles.shell} data-trainer2-shell data-theme={studioEnabled && (theme === 'Dark' || (theme === 'System' && systemDark)) ? 'Dark' : undefined} data-studio={studioEnabled || undefined} data-auth={auth || undefined}
-    data-logging={logging || undefined} data-keyboard={keyboardOpen || undefined}>
+    data-v6={v6Shell || undefined} data-logging={logging || undefined} data-keyboard={keyboardOpen || undefined}>
     <DestinationContext.Provider value={report}>
       {!auth && !logging && <Suspense><Trainer2Navigation pathname={pathname} destination={destination} bottomOffset={bottomOffset} /></Suspense>}
       {studioEnabled && offline && <p role="alert" className="sticky top-0 z-50 bg-amber-100 p-3 text-center font-semibold text-amber-950">
@@ -64,6 +64,7 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
           try { localStorage.setItem('studio.appearance', value); } catch { /* Current tab only. */ }
         }}>{['Light', 'Dark', 'System'].map(mode => <option key={mode}>{mode}</option>)}</select>
       </label>}
+      {v6Shell && !auth && !logging && <div id="trainer-content" tabIndex={-1} />}
       {children}
     </DestinationContext.Provider>
   </div>;
@@ -71,6 +72,8 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
 
 function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname: string | null; destination: NavigationState; bottomOffset: number }) {
   const params = useSearchParams();
+  const dock = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDialogElement>(null);
   const builderId = destination.builderId;
   const planId = (pathname?.startsWith('/trainer2/dev/') || pathname === '/trainer2/plan' || pathname?.startsWith('/trainer2/workout/')) && !destination.builder ? destination.planId ?? params.get('planId') : null;
   const training = planId ? `/trainer2/dev/drafts?planId=${encodeURIComponent(planId)}` : '/trainer2';
@@ -78,7 +81,21 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
   const active = (pathname === '/trainer2/dev/drafts' || pathname === '/trainer2/plan') && destination.builder ? 'Builder' : params.get('view') === 'program' ? 'Program' : 'Training';
   const items = [{ label: 'Training', href: training }, { label: 'Program', href: program },
     { label: 'Builder', href: `/trainer2/dev/drafts?view=builder${builderId ? `&planId=${encodeURIComponent(builderId)}` : ''}` }, { label: 'Settings', href: '/trainer2/auth' }];
+  useEffect(() => {
+    const nav = dock.current;
+    if (!v6Shell || !nav || typeof ResizeObserver === 'undefined') return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty('--trainer-v6-dock', nav.offsetHeight + 'px');
+    });
+    observer.observe(nav);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--trainer-v6-dock');
+    };
+  }, [planId]);
   if (studioEnabled && planId) {
+    const reviewing = v6Shell && /^\/trainer2\/(?:dev\/executions|workout)\/[^/]+$/.test(pathname ?? '');
     const tab = params.get('view');
     const pages = [
       { name: 'Today', href: training },
@@ -88,18 +105,27 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
     ] as const;
     return <header className={styles.mast}>
       <div className={styles.mastInner}>
-        <div className={styles.logo}><span><StudioIcon name="Train" /></span>Trainer<sup>03</sup></div>
-        <nav aria-label="Trainer2 navigation" className={styles.tabs} style={{ bottom: bottomOffset }}>
+        {v6Shell && <a className={styles.skip} href="#trainer-content">Skip to content</a>}
+        <div className={styles.logo}><span><StudioIcon name="Train" /></span>Trainer{!v6Shell && <sup>03</sup>}</div>
+        <nav ref={dock} aria-label="Trainer2 navigation" className={styles.tabs} style={{ bottom: bottomOffset }}>
           {pages.map(({ name, href }) => <Link key={name} href={href} prefetch={false}
-            aria-current={(name === 'Today' ? !tab : tab === name.toLowerCase()) ? 'page' : undefined}>
+            aria-current={!reviewing && (name === 'Today' ? !tab : tab === name.toLowerCase()) ? 'page' : undefined}>
             <StudioIcon name={name} />{name}
           </Link>)}
+          {v6Shell && <button type="button" aria-haspopup="dialog" onClick={() => menu.current?.showModal()}>
+            <span aria-hidden="true">•••</span>More
+          </button>}
         </nav>
-        <details className={styles.profile}>
+        {v6Shell ? <dialog ref={menu} aria-label="More" className={styles.more}>
+          <form method="dialog"><button type="submit">Close</button></form>
+          <Link href={items[2].href} onClick={() => menu.current?.close()}>Builder</Link>
+          <Link href="/trainer2/auth" onClick={() => menu.current?.close()}>Settings</Link>
+          <Link href="/trainer2?view=program" onClick={() => menu.current?.close()}>Program history</Link>
+        </dialog> : <details className={styles.profile}>
           <summary>Personal <span aria-hidden="true">⚙</span></summary>
           <div><Link href={items[2].href}>Builder</Link><Link href="/trainer2/auth">Settings</Link>
             <Link href="/trainer2?view=program">Program history</Link></div>
-        </details>
+        </details>}
       </div>
     </header>;
   }

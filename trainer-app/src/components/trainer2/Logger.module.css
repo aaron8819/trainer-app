@@ -364,6 +364,32 @@
 
 .coachGroup { display:flex; flex-direction:column; }
 .coachGroup > [data-coach] { order:-1; }
+.quickHelp {
+  display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between;
+  gap:4px; margin-bottom:6px; font-size:.9rem; color:var(--muted);
+}
+.quickHelp details[open] { flex-basis:100%; }
+.quickHelp summary, .setDetails > summary {
+  min-height:44px; padding:10px 4px; cursor:pointer; font-weight:600;
+}
+.screen .quickHelp > button { margin-left:auto; min-height:44px; text-decoration:underline; }
+.setDetails { margin-block:6px; border-block:1px solid var(--line); }
+.setDetails > summary { color:var(--ink); font-size:.9rem; }
+.screen .card .recovery {
+  display:block; width:100%; padding:12px; margin-block:8px;
+  border-radius:12px; background:light-dark(#fff0cc,#48351d);
+  color:light-dark(#623d05,#ffe1a1); font-weight:650; overflow-wrap:anywhere;
+}
+.lastResult { font-size:.875rem; color:var(--muted); }
+.screen[data-studio]:has(.quickHelp) .notice:not(:empty) {
+  position:static; transform:none; text-align:center;
+}
+@media (max-height:660px) {
+  .screen:has(.quickHelp) .sessionBar, .quickHelp { margin-bottom:0; }
+  .screen[data-studio]:has(.quickHelp) .card[data-pilot] { padding-block:6px; }
+  .screen:has(.quickHelp) .card h3, .screen:has(.quickHelp) .card fieldset { margin-top:0; }
+  .screen:has(.quickHelp) .setDetails { margin-block:2px; }
+}
 
 .screen .pilotSheet>div>section { border-radius:14px; background:var(--line); font-weight:600; padding:14px; }
 .screen .queue[data-pilot] dialog[aria-label="Add exercise"],

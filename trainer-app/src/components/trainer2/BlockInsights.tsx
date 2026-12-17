@@ -7,14 +7,17 @@ import { exerciseTitle } from './exercise-title';
 import { consecutiveHardSessions } from './studio-preferences';
 import { fetchWithRecovery } from './request-recovery';
 import { LocalDateTime } from './LocalDateTime';
+import { v6Shell } from './studio';
+import { compatibleCatalogResult, compatibleLoggingLoad, sameLoggingExercise } from '@/lib/engine/trainer2/logging-prefill';
+import { displayPounds } from './pound-display';
 import styles from './TrainingOverview.module.css';
 
-type Props = { report?: boolean; epoch?: number; groups: BlockWeeks; next: NextWorkoutRead; weekIndex: number };
+type Props = { report?: boolean; epoch?: number; groups: BlockWeeks; next: NextWorkoutRead; weekIndex: number; initialWeek?: number };
 type Summary = ReturnType<typeof summarizeSession>;
 
-export function BlockInsights({ report, epoch, groups, next, weekIndex }: Props) {
+export function BlockInsights({ report, epoch, groups, next, weekIndex, initialWeek }: Props) {
   const [sessions, setSessions] = useState(new Map<string, Summary>());
-  const [selected, select] = useState<number | null>(null);
+  const [selected, select] = useState<number | null>(initialWeek ?? null);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const request = useRef<AbortController | null>(null);
 
@@ -63,8 +66,17 @@ export function BlockInsights({ report, epoch, groups, next, weekIndex }: Props)
   const index = selected ?? weekIndex;
   const volume = complete && groups[index] ? weekVolume(groups[index], sessions) : [];
   const findings = complete ? blockFindings(timeline) : [];
+  const recap = v6Shell && report;
+  const visible = recap && selected !== null ? timeline.filter(day => day.week === selected + 1) : timeline;
   return <section className={report ? styles.report : 'my-4 grid gap-3'} aria-label="Training insights">
-    {report && complete && state === 'idle' && <ProgressReview timeline={timeline} />}
+    {report && complete && state === 'idle' && <ProgressReview timeline={timeline} visible={visible}>
+      {recap && <label>Review period
+        <select value={selected ?? ''} onChange={e => select(e.target.value === '' ? null : Number(e.target.value))}>
+          <option value="">Whole block</option>
+          {groups.map((group, i) => <option key={i} value={i}>Week {i + 1}{group.deload ? ' · Deload' : ''}</option>)}
+        </select>
+      </label>}
+    </ProgressReview>}
     <button type="button" disabled={state === 'loading'} onClick={() => void load(complete)}>
       {state === 'loading' ? 'Reading results…' : state === 'failed' ? 'Retry results' : complete ? 'Refresh results' :
         sessions.size ? 'Load earlier workouts' : 'Compare logged sets'}
@@ -76,19 +88,19 @@ export function BlockInsights({ report, epoch, groups, next, weekIndex }: Props)
         <p className="rounded-lg border p-3">Your last two workouts were rated hard on this device. Review recovery and effort before increasing work.</p>}
       <section className={report ? styles.reportCard : 'grid gap-3'}>
       <h3>Direct work</h3>
-      <label>Training week
+      {recap ? <p>Week {index + 1}</p> : <label>Training week
         <select className="ml-2 min-h-11 rounded-lg border px-2" value={index}
           onChange={e => select(Number(e.target.value))}>
           {groups.map((group, i) => <option key={i} value={i}>Week {i + 1}{group.deload ? ' · Deload' : ''}</option>)}
         </select>
-      </label>
+      </label>}
       <p className={styles.support}>Working sets with positive reps in finished workouts / planned sets. Each set counts once toward the first primary muscle. Swaps and added sets can exceed the plan.</p>
       {volume.map(([muscle, { logged, planned }]) =>
         <div className={styles.row} key={muscle}><strong>{muscle}</strong><span>{logged} / {planned}</span></div>)}
       {!volume.length && <p>No working sets this week.</p>}
       </section>
       {report && <ExerciseTrend timeline={timeline} />}
-      <History timeline={timeline} />
+      <History timeline={visible} />
       <section className={report ? styles.reportCard : 'grid gap-3'}>
       <h3>Next block</h3>
       <p className={styles.support}>Latest comparable working weeks by workout, excluding deloads. Advice only. No changes to your program.</p>
@@ -144,10 +156,10 @@ function History({ timeline }: { timeline: ReturnType<typeof blockTimeline> }) {
 type Timeline = ReturnType<typeof blockTimeline>;
 const signals = ['Progress', 'Review', 'On plan', 'Baseline'] as const;
 
-function ProgressReview({ timeline }: { timeline: Timeline }) {
+function ProgressReview({ timeline, visible, children }: { timeline: Timeline; visible: Timeline; children: React.ReactNode }) {
   const [choice, choose] = useState<number | null>(null);
   const seen = new Set<string>();
-  const rows = timeline.flatMap(day => {
+  const rows = visible.flatMap(day => {
     const key = day.slotKey ?? day.id;
     if (day.deload || seen.has(key)) return [];
     seen.add(key);
@@ -166,6 +178,7 @@ function ProgressReview({ timeline }: { timeline: Timeline }) {
   return <section className={styles.reportCard}>
     <p className={styles.eyebrow}>Block review · {rows.length} {rows.length === 1 ? 'exercise' : 'exercises'} by workout</p>
     <h2>What changed?</h2>
+    {children}
     {rows.length > counts[3] && <p className="my-2 text-base">
       {counts[0]} improved, {counts[2]} held steady and {counts[1]} lost reps at the same load.
       {' Comparisons use planned sets in consecutive working weeks.'}
@@ -181,15 +194,62 @@ function ProgressReview({ timeline }: { timeline: Timeline }) {
     {counts[1] > 0 && (selected === 1 ?
       <p>Review effort and rest before changing your next workout.</p> :
       <button type="button" className={styles.textLink} onClick={() => choose(1)}>Review fewer reps ({counts[1]})</button>)}
-    {!rows.length && <p>No working sets to compare yet.</p>}
+    {!rows.length && <p>{visible.length && visible.every(day => day.deload)
+      ? 'Deload sessions appear in history and charts, outside working-week comparisons.'
+      : 'No working sets to compare yet.'}</p>}
     {rows.filter(row => row.signal === selected).map(({ day, lift }) =>
       <details key={day.id + lift.position.id}>
         <summary><small>{day.slot} · W{day.week}</small><strong>{exerciseTitle(lift.position.exercise)}</strong>
           <span>{lift.reps ? lift.reps[0] + ' → ' + lift.reps[1] + ' reps' : lift.reason}</span></summary>
         {lift.advice && <p>{lift.advice}</p>}
-        <a className={styles.textLink} href={'/trainer2/dev/executions/' + encodeURIComponent(day.executionId)}>Open {day.slot} · Week {day.week} →</a>
+        {v6Shell && <LiftChart timeline={timeline} day={day} lift={lift} />}
+        {(!v6Shell || !day.slotKey || !lift.position.sourceKey || lift.position.exercise.kind !== 'catalogSnapshot') &&
+          <a className={styles.textLink} href={'/trainer2/dev/executions/' + encodeURIComponent(day.executionId)}>Open {day.slot} · Week {day.week} →</a>}
       </details>)}
   </section>;
+}
+
+function LiftChart({ timeline, day, lift }: {
+  timeline: Timeline; day: Timeline[number]; lift: Timeline[number]['lifts'][number];
+}) {
+  const [metric, setMetric] = useState('Reps');
+  const [selectedId, select] = useState(day.id);
+  const { sourceKey, exercise } = lift.position;
+  if (!sourceKey || !day.slotKey || exercise.kind !== 'catalogSnapshot') return null;
+  const points = timeline.slice().reverse().flatMap(session => {
+    if (session.slotKey !== day.slotKey) return [];
+    const match = session.lifts.find(row => row.position.sourceKey === sourceKey && sameLoggingExercise(row.position.exercise, exercise));
+    if (!match?.logged) return [];
+    const sets = match.sets.filter(({ result }) => result?.reps?.value && result.reps.basis === exercise.repBasis && compatibleCatalogResult(result, exercise));
+    const values = sets.flatMap(({ result, target }) => {
+      if (!result?.reps) return [];
+      if (metric === 'Reps') return [result.reps.value];
+      if (metric === 'Effort') return result.rir === null ? [] : [Number(result.rir)];
+      const m = result.measurement;
+      return m && 'value' in m && compatibleLoggingLoad(m, target, exercise) ? [Number(displayPounds(m.value, m.unit))] : [];
+    });
+    const sum = values.reduce((total, value) => total + value, 0);
+    const value = !values.length ? null : metric === 'Top load' ? Math.max(...values) :
+      metric === 'Effort' ? Math.round(10 * sum / values.length) / 10 : sum;
+    return [{ session, value, count: values.length }];
+  });
+  const current = points.find(p => p.session.id === selectedId);
+  if (!current) return null;
+  const max = Math.max(1, ...points.map(p => p.value ?? 0));
+  const unit = metric === 'Reps' ? 'reps' : metric === 'Effort' ? 'average RIR' : exercise.loadKind === 'assistance' ? 'lb assistance' : 'lb';
+  return <div className={styles.liftChart}>
+    <div className={styles.switcher}>{['Reps', 'Top load', 'Effort'].map(label =>
+      <button type="button" key={label} aria-pressed={label === metric} onClick={() => setMetric(label)}>{label}</button>)}</div>
+    <div className={styles.chart}>{points.map(({ session, value }) =>
+      <button type="button" key={session.id} aria-pressed={session.id === selectedId} onClick={() => select(session.id)}>
+        {value ?? '—'}<i aria-hidden="true" style={{ height: (value ?? 0) / max * 64 }} />
+        W{session.week}{session.deload && ' · Deload'}
+      </button>)}</div>
+    <p aria-live="polite">Week {current.session.week} · {current.value === null ? 'No recorded value' :
+      current.value + ' ' + unit + ' · ' + current.count + (current.count === 1 ? ' working set' : ' working sets')}</p>
+    <p>Includes added work. Compare set counts and loads before interpreting totals.</p>
+    <a className={styles.textLink} href={'/trainer2/dev/executions/' + encodeURIComponent(current.session.executionId)}>View workout · Week {current.session.week}</a>
+  </div>;
 }
 
 function ExerciseTrend({ timeline }: { timeline: Timeline }) {

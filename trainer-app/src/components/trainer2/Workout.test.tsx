@@ -4,6 +4,7 @@ import { randomUUID, webcrypto } from 'node:crypto';
 import { mergeExecutionRead, Workout, WorkoutPrescription } from './Workout';
 import { ExerciseSwapHistory } from './ExerciseSwapHistory';
 import { AddSet } from './AddSet';
+import { pilotLogger, studioEnabled, v6Logger, v6Shell } from './studio';
 import { currentAssignment, replacementContent } from '@/lib/engine/trainer2/exercise-swap';
 import { catalog } from '@/lib/engine/trainer2/catalog';
 import { createHypertrophyPlan } from '@/lib/engine/trainer2/plan-builder';
@@ -45,6 +46,43 @@ describe('Add set recovery', () => {
   });
 });
 describe('Workout start consumer', () => {
+  it.runIf(v6Shell)('keeps a time limit across Train choices without changing the workout started', async () => {
+    const document = createHypertrophyPlan();
+    const [first, second] = document.occurrences;
+    const value = { ...next, occurrence: first, eligibleOccurrenceIds: [first.id, second.id],
+      occurrences: document.occurrences.map(o => ({ occurrenceId: o.id, name: o.name, stageName: 'Week', status: 'Pending', skip: null })) };
+    const fetch = vi.fn().mockResolvedValueOnce(response(value)).mockResolvedValueOnce(response({ invalid: true }));
+    vi.stubGlobal('fetch', fetch);
+    const props = { accountId, ownershipEpoch: 0, planId, document };
+    const view = render(<Workout {...props} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start workout' })).toBeEnabled(), { timeout: 5000 });
+    expect(screen.getByText('First set').parentElement).toHaveTextContent(first.positions[0].exercise.name);
+    expect(screen.getByText('Choose starting weights')).toBeVisible();
+    expect(screen.queryByText('Opening target')).toBeNull();
+    expect(screen.getByRole('link', { name: 'View lineup' })).toHaveAttribute('href', '/trainer2/dev/drafts?planId=' + planId + '&view=train');
+    view.rerender(<Workout {...props} studioView="train" />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Time available' }), { target: { value: '20' } });
+    expect(screen.getAllByText(/min over$|^Fits$/).length).toBeGreaterThan(1);
+    fireEvent.click(screen.getByText(/Time & equipment/));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Unavailable / })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Select .*workout 2,/ }));
+    fireEvent.click(screen.getByText(/Workout details ·/));
+    expect(screen.getByRole('region', { name: 'Planned workout' })).toHaveTextContent(second.positions[0].exercise.name);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(screen.getByRole('button', { name: 'Collapse all' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('combobox', { name: 'Time available' })).toHaveValue('20');
+    fireEvent.click(screen.getByText(/Time & equipment/));
+    expect(screen.getByRole('slider', { name: /Time available/ })).toHaveValue('20');
+    const out = screen.getAllByRole('button', { name: /^Unavailable / })[0];
+    expect(out).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(out);
+    expect(screen.getByText(/Start opens the full workout/)).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Start workout' }));
+    await screen.findByRole('button', { name: 'Check again' });
+    expect(JSON.parse(fetch.mock.calls[1][1].body).target).toEqual({ planId, occurrenceId: second.id });
+  });
+
   it('shows the captured warm-up before the active exercise without recording it', () => {
     const execution = activeFixture();
     execution.initial.occurrence.warmup = 'Supported Cossack squats';
@@ -53,6 +91,7 @@ describe('Workout start consumer', () => {
     render(<ActiveWorkout execution={execution} ownershipEpoch={0} locked={false}
       inputStates={{}} onInputState={vi.fn()} refresh={refresh}
       refreshExecution={async () => execution} />);
+    if (v6Logger) fireEvent.click(screen.getByText('Warm-up', { selector: 'summary' }));
     const warmup = screen.getByRole('region', { name: 'Warm-up' });
     expect(warmup).toHaveTextContent('Supported Cossack squats');
     expect(warmup.compareDocumentPosition(screen.getByRole('region', { name: 'Active set' }))
@@ -101,7 +140,7 @@ describe('Workout start consumer', () => {
       occurrences: document.occurrences.map(o => ({ occurrenceId: o.id, name: o.name, stageName: 'Week', status: 'Pending', skip: null })) };
     const fetch = vi.fn().mockResolvedValueOnce(response(value)).mockResolvedValueOnce(response({ invalid: true })); vi.stubGlobal('fetch', fetch);
     const { container } = render(<Workout accountId={accountId} ownershipEpoch={0} planId={planId} document={document} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Start workout' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start workout' })).toBeEnabled(), { timeout: 5000 });
     const card = container.querySelector(`[data-occurrence-id="${document.occurrences[1].id}"]`)!;
     fireEvent.click(within(card as HTMLElement).getByRole('button'));
     expect(within(card as HTMLElement).getByRole('button')).toHaveAttribute('aria-pressed', 'true'); expect(fetch).toHaveBeenCalledTimes(1);
@@ -197,8 +236,8 @@ import { useCallback, useState } from 'react';
 import { ActiveWorkout } from './ActiveWorkout';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import type { SavedSetResult } from '@/lib/trainer2-contracts/set-results';
-function activeFixture() {
-  const workout = structuredClone(occurrence);
+function activeFixture(source = occurrence) {
+  const workout = structuredClone(source);
   workout.positions = workout.positions.slice(0, 2);
   workout.positions.forEach(p => { p.targets = p.targets.slice(0, 2); });
   workout.positions[1].exercise.name = workout.positions[0].exercise.name;
@@ -215,12 +254,28 @@ function swappedFixture() {
     content: replacementContent(value, positionId, entry), recordedAt: '2026-09-30T15:00:00.000Z' }];
   return value;
 }
+function revealSetDetails() {
+  if (!v6Logger) return;
+  const summary = screen.getByText('History, swap & set details');
+  if (!summary.closest('details')?.open) fireEvent.click(summary);
+}
+
 describe('Exercise swap presentation', () => {
+  it.runIf(v6Logger)('reveals retained swap failures instead of leaving a locked first set unexplained', async () => {
+    const value = activeFixture();
+    sessionStorage.setItem(`trainer2-swap:${accountId}:${value.executionId}:${value.initial.positions[0].id}`, 'invalid');
+    render(<ActiveHarness value={value} read={async () => []} />);
+    expect(await screen.findByText(/retained exercise change could not be read/)).toBeVisible();
+    expect(screen.getByText('History, swap & set details').closest('details')).toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: 'Log set' })).toBeDisabled();
+  });
+
   it.each(['result', 'skip'] as const)('hides Swap after a resolved %s while retaining History', kind => {
     const value = activeFixture(), targetId = value.initial.positions[0].targets[0].id;
     if (kind === 'result') value.history = [{ targetId } as SavedSetResult];
     else value.skips = [{ targetId } as NonNullable<ExecutionRead['skips']>[number]];
     render(<ActiveHarness value={value} read={async () => value.results} />);
+    revealSetDetails();
     expect(screen.queryByRole('button', { name: 'Swap', hidden: false })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'History' })).toBeVisible();
   });
@@ -229,6 +284,7 @@ describe('Exercise swap presentation', () => {
     render(<ActiveHarness value={value} read={async () => []} />);
     expect(screen.getByText(`${original} → Front Squat · Swapped for today`)).toBeVisible();
     expect(value.initial.occurrence.positions[0].exercise.name).toBe(original);
+    revealSetDetails();
     const swap = screen.getByRole('button', { name: 'Swap' }), history = screen.getByRole('button', { name: 'History' });
     for (const button of [swap, history]) expect(button).toHaveClass('min-h-11', 'min-w-20', 'px-3', 'text-xs');
   });
@@ -270,6 +326,7 @@ function ActiveHarness({ value, read, readExecution }: {
 }
 function activeTransport(results: SavedSetResult[]) {
   return vi.fn().mockImplementation((_url, init) => {
+    if (init.method !== 'POST') return Promise.resolve(response({}, 503));
     const c = JSON.parse(init.body);
     const saved = { executionId: c.target.executionId, targetId: c.target.targetId, performedSetId: c.expected.performedSetId ?? randomUUID(), version: c.expected.resultVersion + 1,
       actionId: c.actionId, recordedAt: new Date().toISOString(), reason: c.intent.reason ?? null, result: c.intent.result };
@@ -277,6 +334,54 @@ function activeTransport(results: SavedSetResult[]) {
     return response({ replayed: false, outcomeCursor: '1', outcome: { status: 'Accepted', actionId: c.actionId, commandType: c.commandType, acceptedSequence: '1', result: { executionId: saved.executionId, targetId: saved.targetId, performedSetId: saved.performedSetId, version: saved.version } } });
   });
 }
+function mockDialogs() {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } });
+}
+
+it.runIf(v6Logger)('keeps first-set tools accessible and recovers a lost receipt after switching sets and reloading', async () => {
+  mockDialogs();
+  const value = activeFixture(), results: SavedSetResult[] = [];
+  const transport = activeTransport(results);
+  const requests: string[] = [];
+  let receipt: Response;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method !== 'POST') return response({}, 503);
+    requests.push(String(init.body));
+    if (requests.length === 1) {
+      receipt = await transport(url, init);
+      return response({ malformed: true });
+    }
+    return response({ ...await receipt.json(), replayed: true });
+  });
+  const read = vi.fn(async () => [...results]);
+  const view = render(<ActiveHarness value={value} read={read} />);
+  expect(screen.getByText('History, swap & set details').closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(screen.getByRole('button', { name: 'Set help' }));
+  expect(screen.getByRole('dialog', { name: 'Logging a set' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  revealSetDetails();
+  expect(screen.getByRole('button', { name: 'Note' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
+  await screen.findByRole('button', { name: 'Retry save' });
+  fireEvent.click(screen.getAllByRole('button', { name: / set 2, open$/ })[0]);
+  expect(screen.getByRole('button', { name: /Review unconfirmed save/ })).toBeVisible();
+  view.unmount();
+  render(<ActiveHarness value={value} read={read} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Review unconfirmed save/ }));
+  expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('7');
+  expect(screen.getByLabelText('Set 1 Actual reps')).toBeDisabled();
+  expect(requests).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
+  await screen.findByLabelText('Set 2 Actual reps');
+  expect(requests).toEqual([requests[0], requests[0]]);
+  expect(results).toHaveLength(1);
+  expect(results[0].targetId).toBe(value.initial.positions[0].targets[0].id);
+  expect(read).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: 'Retry save' })).toBeNull();
+});
+
 it('compares multiple history sessions without changing unsaved logger inputs', async () => {
   const value = activeFixture(), positionId = value.initial.positions[0].id;
   const firstId = randomUUID(), secondId = randomUUID();
@@ -284,19 +389,19 @@ it('compares multiple history sessions without changing unsaved logger inputs', 
     reps: reps === null ? null : { value: reps, basis: 'total' }, rir,
     measurement: load === null ? null : { kind: 'externalLoad', value: load, unit: 'lb', convention: 'machinePlatesPerArm', zeroMeaning: 'validZero' },
   });
-  const fetcher = vi.fn().mockResolvedValueOnce(response({ executionId: value.executionId, positionId, limited: false, nextCursor: firstId, sessions: [
+  const fetcher = vi.fn().mockResolvedValueOnce(response({ ...(studioEnabled && { assignment: currentAssignment(value, positionId) }), executionId: value.executionId, positionId, limited: false, nextCursor: firstId, sessions: [
     { executionId: firstId, workoutName: 'Deload workout', finishedAt: '2026-10-08T12:00:00.000Z', deload: true, sets: [{ number: 1, result: result('0.000000', 8, '2') }] },
-  ] })).mockResolvedValueOnce(response({ executionId: value.executionId, positionId, limited: false, nextCursor: null, sessions: [
+  ] })).mockResolvedValueOnce(response({ ...(studioEnabled && { assignment: currentAssignment(value, positionId) }), executionId: value.executionId, positionId, limited: false, nextCursor: null, sessions: [
     { executionId: secondId, workoutName: 'Earlier workout', finishedAt: '2026-10-01T12:00:00.000Z', deload: null, sets: [{ number: 2, result: result('50.125000', null, null) }] },
   ] }));
-  vi.stubGlobal('fetch', fetcher);
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } });
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => url.includes('/history?positionId=') ? fetcher(url, init) : Promise.resolve(response({}, 503)));
+  mockDialogs();
   render(<ActiveHarness value={value} read={async () => value.results} />);
   fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
   fireEvent.change(screen.getByLabelText('Set 1 Actual load'), { target: { value: '42' } });
-  expect(fetcher).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledTimes(studioEnabled ? 1 : 0);
   const storageBefore = JSON.stringify(localStorage);
+  revealSetDetails();
   fireEvent.click(screen.getByRole('button', { name: 'History' }));
   const dialog = screen.getByRole('dialog', { name: 'Exercise history' });
   expect(await within(dialog).findByText(/Deload workout/, { selector: 'summary' })).toHaveTextContent('Deload');
@@ -319,14 +424,14 @@ it('compares multiple history sessions without changing unsaved logger inputs', 
 it('cancels an older history page on close and ignores it after reopening', async () => {
   const value = activeFixture(), positionId = value.initial.positions[0].id, cursor = randomUUID();
   let finishOlder!: (value: Response) => void;
-  const empty = { executionId: value.executionId, positionId, limited: false, nextCursor: null, sessions: [] };
+  const empty = { ...(studioEnabled && { assignment: currentAssignment(value, positionId) }), executionId: value.executionId, positionId, limited: false, nextCursor: null, sessions: [] };
   const fetcher = vi.fn().mockResolvedValueOnce(response({ ...empty, nextCursor: cursor }))
     .mockImplementationOnce(() => new Promise<Response>(resolve => { finishOlder = resolve; }))
     .mockResolvedValueOnce(response(empty));
-  vi.stubGlobal('fetch', fetcher);
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } });
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => url.includes('/history?positionId=') ? fetcher(url, init) : Promise.resolve(response({}, 503)));
+  mockDialogs();
   render(<ActiveHarness value={value} read={async () => []} />);
+  revealSetDetails();
   fireEvent.click(screen.getByRole('button', { name: 'History' }));
   const dialog = screen.getByRole('dialog', { name: 'Exercise history' });
   fireEvent.click(await within(dialog).findByRole('button', { name: 'Load older workouts' }));
@@ -338,19 +443,32 @@ it('cancels an older history page on close and ignores it after reopening', asyn
   await act(async () => { finishOlder(response({ ...empty, nextCursor: cursor })); });
   expect(within(dialog).queryByRole('button', { name: 'Load older workouts' })).not.toBeInTheDocument();
 });
+// Pilot distinguishes unsaved drafts from untouched sets in the queue.
+function unrecordedSet(number: number) {
+  return new RegExp(pilotLogger ? ' set ' + number + ', (open|draft)$' : ', set ' + number + ', unrecorded');
+}
+const recordedFirstSet = pilotLogger ? / set 1, logged$/ : /, set 1, recorded/;
+
 describe('Single active set and queue', () => {
   it.each([false, true])('finishes the current exercise before returning to earlier work (first set explicitly skipped: %s)', async (explicitSkip) => {
     const value = activeFixture(), results: SavedSetResult[] = [];
     if (explicitSkip) value.skips = [{ executionId: value.executionId, targetId: value.initial.positions[0].targets[0].id, actionId: randomUUID(), skippedAt: new Date().toISOString() }];
     const pendingEarlier = explicitSkip ? 2 : 1;
     vi.stubGlobal('fetch', activeTransport(results));
-    render(<ActiveHarness value={value} read={async () => [...results]} />);
+    // Separate command acceptance from the read that confirms the saved set.
+    let confirm!: (rows: SavedSetResult[]) => void;
+    const firstRead = new Promise<SavedSetResult[]>(resolve => { confirm = resolve; });
+    const read = vi.fn(async () => [...results]).mockReturnValueOnce(firstRead);
+    render(<ActiveHarness value={value} read={read} />);
     fireEvent.change(screen.getByLabelText(`Set ${pendingEarlier} Actual reps`), { target: { value: '7' } });
-    fireEvent.click(screen.getAllByRole('button', { name: /, set 1, unrecorded/ }).at(-1)!);
+    fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(1) }).at(-1)!);
     fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /, set 2, unrecorded/ }).at(-1))
-      .toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('9');
+    await act(async () => confirm([...results]));
+    expect(screen.getAllByRole('button', { name: unrecordedSet(2) }).at(-1))
+      .toHaveAttribute('aria-pressed', 'true');
     expect(results.map(result => result.targetId)).toEqual([value.initial.positions[1].targets[0].id]);
     fireEvent.change(screen.getByLabelText('Set 2 Actual reps'), { target: { value: '10' } });
     const log = screen.getByRole('button', { name: 'Log set' });
@@ -358,11 +476,11 @@ describe('Single active set and queue', () => {
     fireEvent.click(log);
     await waitFor(() => expect(screen.getByLabelText(`Set ${pendingEarlier} Actual reps`)).toHaveValue('7'));
     expect(results.map(result => result.targetId)).toEqual(value.initial.positions[1].targets.map(target => target.id));
-    expect(screen.getAllByRole('button', { name: new RegExp(`, set ${pendingEarlier}, unrecorded`) })[0]).toHaveAttribute('aria-pressed', 'true');
-    if (explicitSkip) expect(screen.getByRole('button', { name: /, set 1, skipped/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByRole('button', { name: new RegExp(pilotLogger ? ` set ${pendingEarlier}, draft$` : `, set ${pendingEarlier}, unrecorded`) })[0]).toHaveAttribute('aria-pressed', 'true');
+    if (explicitSkip) expect(screen.getByRole('button', { name: pilotLogger ? / set 1, skipped$/ : /, set 1, skipped/ })).toHaveAttribute('aria-pressed', 'false');
   }, 15000);
 
-  it.each(['in-progress', 'ready', 'saving-last'] as const)('appends a set without jumping ahead (%s)', async (scenario) => {
+  it.each(['in-progress', 'ready', 'saving-last'] as const)('appends a set and preserves existing input (%s)', async (scenario) => {
     const value = activeFixture(), position = value.initial.positions[0];
     const readyToFinish = scenario === 'ready', savingLast = scenario === 'saving-last';
     if (readyToFinish || savingLast) value.skips = value.initial.positions.flatMap(p => p.targets
@@ -396,15 +514,29 @@ describe('Single active set and queue', () => {
       await waitFor(() => expect(read).toHaveBeenCalledOnce());
     } else if (readyToFinish) {
       expect(screen.getByRole('heading', { name: 'Ready to finish' })).toBeVisible();
-      fireEvent.click(screen.getAllByRole('button', { name: 'Show sets' })[0]);
+      if (!pilotLogger) fireEvent.click(screen.getAllByRole('button', { name: 'Show sets' })[0]);
     } else {
       fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
     }
-    const add = screen.getAllByRole('button', { name: '+ Add set' })[0];
+    const add = screen.getAllByRole('button', { name: pilotLogger ? /^Add set to / : '+ Add set' })[0];
     await waitFor(() => expect(add).toBeEnabled());
     fireEvent.click(add);
-    const added = await screen.findByRole('button', { name: /, set 3, unrecorded/ });
-    if (readyToFinish) {
+    if (pilotLogger) fireEvent.click(await screen.findByRole('button', { name: 'Add set' }));
+    const added = await screen.findByRole('button', { name: unrecordedSet(3) });
+    if (pilotLogger && !readyToFinish) {
+      expect(added).toHaveAttribute('aria-pressed', 'true');
+      if (savingLast) {
+        await act(async () => finishSave([...results]));
+        expect(results.map(result => result.targetId)).toEqual([position.targets[0].id]);
+        expect(added).toHaveAttribute('aria-pressed', 'true');
+      } else {
+        const draft = screen.getByRole('button', { name: / set 1, draft$/ });
+        await waitFor(() => expect(draft).toBeEnabled());
+        fireEvent.click(draft);
+        expect(await screen.findByLabelText('Set 1 Actual reps')).toHaveValue('7');
+        expect(results).toEqual([]);
+      }
+    } else if (readyToFinish) {
       expect(added).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByLabelText('Set 3 Actual reps')).toBeVisible();
     } else if (savingLast) {
@@ -435,16 +567,16 @@ describe('Single active set and queue', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Log set' })).toBeDisabled());
     expect(screen.getAllByLabelText(/Actual reps/)).toHaveLength(1);
     fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
-    const chips = screen.getAllByRole('button', { name: /, set 2, unrecorded/ });
+    const chips = screen.getAllByRole('button', { name: unrecordedSet(2) });
     fireEvent.click(chips[0]);
-    expect(screen.getByText(/Starting target.*0 RIR/)).toBeVisible();
+    expect(screen.getByText(studioEnabled ? /^(?:\d|Session target).*0 RIR/ : /Starting target.*0 RIR/)).toBeVisible();
     fireEvent.change(screen.getByLabelText('Set 2 Actual reps'), { target: { value: '0' } });
-    fireEvent.click(screen.getAllByRole('button', { name: /, set 1, unrecorded/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(1) })[0]);
     expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('7');
     view.unmount();
     render(<ActiveHarness value={value} read={read} />);
     await waitFor(() => expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('7'));
-    fireEvent.click(screen.getAllByRole('button', { name: /, set 2, unrecorded/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(2) })[0]);
     expect(screen.getByLabelText('Set 2 Actual reps')).toHaveValue('0');
     expect(read).not.toHaveBeenCalled();
   });
@@ -463,24 +595,27 @@ describe('Single active set and queue', () => {
     await screen.findByLabelText('Set 2 Actual reps');
     fireEvent.change(screen.getByLabelText('Set 2 Actual reps'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
-    await screen.findByText('Accessory · Set 1 of 2');
+    if (studioEnabled) {
+      await screen.findByLabelText('Set 1 Actual reps');
+      expect(screen.getByLabelText('Jump to exercise')).toHaveValue(value.initial.positions[1].id);
+    } else await screen.findByText('Accessory · Set 1 of 2');
     expect(results.map(r => r.targetId)).toEqual(value.initial.positions[0].targets.map(t => t.id));
-    expect(screen.getByText('2/4 resolved')).toBeVisible();
+    expect(screen.getByRole('progressbar', { name: 'Resolved set progress' })).toHaveAttribute('aria-valuenow', '2');
   });
   it.each([false, true])('does not pull selection back after a late response (return to original: %s)', async (returnToOriginal) => {
     const value = activeFixture(), results: SavedSetResult[] = [], transport = activeTransport(results);
     let reply!: () => void;
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((...args) => new Promise<Response>(resolve => { reply = () => resolve(transport(...args)); })));
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((...args) => args[1].method !== 'POST' ? transport(...args) : new Promise<Response>(resolve => { reply = () => resolve(transport(...args)); })));
     render(<ActiveHarness value={value} read={async () => [...results]} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Log set' })).toBeDisabled());
     fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
-    fireEvent.click(screen.getAllByRole('button', { name: /, set 2, unrecorded/ })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(2) })[1]);
     fireEvent.change(screen.getByLabelText('Set 2 Actual reps'), { target: { value: '11' } });
-    if (returnToOriginal) fireEvent.click(screen.getAllByRole('button', { name: /, set 1, unrecorded/ })[0]);
+    if (returnToOriginal) fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(1) })[0]);
     reply();
-    await screen.findByText('1/4 resolved');
-    if (returnToOriginal) expect(screen.getByRole('button', { name: /, set 1, recorded/ })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Resolved set progress' })).toHaveAttribute('aria-valuenow', '1'));
+    if (returnToOriginal) expect(screen.getByRole('button', { name: recordedFirstSet })).toHaveAttribute('aria-pressed', 'true');
     else expect(screen.getByLabelText('Set 2 Actual reps')).toHaveValue('11');
     expect(results[0].targetId).toBe(value.initial.positions[0].targets[0].id);
   });
@@ -488,23 +623,33 @@ describe('Single active set and queue', () => {
     const value = activeFixture();
     render(<ActiveHarness value={value} read={async () => []} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Log set' })).toBeDisabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Increase load by 5 lb' }));
-    expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('5');
-    fireEvent.click(screen.getByRole('button', { name: 'Decrease load by 5 lb' }));
+    const step = pilotLogger ? '2.5' : '5';
+    fireEvent.click(screen.getByRole('button', { name: 'Increase load by ' + step + ' lb' }));
+    expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue(step);
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease load by ' + step + ' lb' }));
     expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('0');
+    if (pilotLogger) {
+      const rir = screen.getByLabelText('Set 1 Actual RIR (optional)');
+      fireEvent.change(rir, { target: { value: '0' } });
+      expect(rir).toHaveValue('0');
+      fireEvent.change(rir, { target: { value: '' } });
+      expect(rir).toHaveValue('');
+      expect(screen.getByRole('progressbar', { name: 'Resolved set progress' })).toHaveAttribute('aria-valuenow', '0');
+      return;
+    }
     fireEvent.click(screen.getByRole('button', { name: '0 RIR' }));
     expect(screen.getByRole('button', { name: '0 RIR' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: '0 RIR' }));
     expect(screen.getByRole('button', { name: '0 RIR' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByText('0/4 resolved')).toBeVisible();
+    expect(screen.getByRole('progressbar', { name: 'Resolved set progress' })).toHaveAttribute('aria-valuenow', '0');
   });
 });
 
 
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '@/lib/trainer2-contracts/canonical-json';
-it('integrates one active panel with finish controls across input-state updates', async () => {
-  const value = { ...activeFixture(), finish: null }, document = createHypertrophyPlan();
+function openExecution(source = occurrence) {
+  const value = { ...activeFixture(source), finish: null }, document = createHypertrophyPlan();
   const digest = (v: unknown) => createHash('sha256').update(canonicalJson(v)).digest('hex');
   const instructions = { version: 1, restrictions: [], exceptions: [] };
   value.initial = { ...value.initial, schemaVersion: 1, kind: 'START', provenance: 'VERIFIED_START', policyVersion: 'trainer2-start-v1',
@@ -512,13 +657,75 @@ it('integrates one active panel with finish controls across input-state updates'
     stage: { id: value.initial.occurrence.stageId, name: 'Week 1' }, progression: document.progression,
     instructions: { epoch: 0, revisionId: null, contentHash: digest(instructions), document: instructions } } as ExecutionRead['initial'];
   value.contentHash = digest(value.initial);
+  return value;
+}
+
+it.runIf(v6Shell)('keeps Resume bound to the open execution while previewing a different workout', async () => {
+  const document = createHypertrophyPlan();
+  const first = document.occurrences[0];
+  const execution = openExecution(first);
+  const value = { ...next, execution, occurrence: first, eligibleOccurrenceIds: document.occurrences.slice(0, 4).map(o => o.id),
+    occurrences: document.occurrences.map(o => ({ occurrenceId: o.id, name: o.name, stageName: 'Week', status: 'Pending', skip: null })) };
+  const fetch = vi.fn().mockResolvedValueOnce(response(value));
+  vi.stubGlobal('fetch', fetch);
+  render(<Workout accountId={accountId} ownershipEpoch={0} planId={planId} document={document} studioView="train" />);
+  const href = '/trainer2/dev/executions/' + execution.executionId;
+  expect(await screen.findByRole('link', { name: 'Resume workout' })).toHaveAttribute('href', href);
+  const other = screen.getByRole('button', { name: /Select .*workout 2,/ });
+  await waitFor(() => expect(other).toBeEnabled());
+  fireEvent.click(other);
+  expect(other).toHaveAttribute('aria-pressed', 'true');
+  const panel = within(screen.getByRole('region', { name: 'Workout preview' }));
+  expect(panel.getByRole('link', { name: /^Resume / })).toHaveAttribute('href', href);
+  expect(panel.queryByRole('button', { name: 'Start workout' })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+import { unrecordedTargets } from '@/lib/trainer2-contracts/workout-finish';
+
+it.runIf(v6Shell)('shows the recap only after a confirmed finish read and retries the same request', async () => {
+  mockDialogs();
+  const value = openExecution();
+  const requests: string[] = [];
+  let saved: unknown = value;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes('/history')) return response({}, 404);
+    if (!url.endsWith('/finish')) return response(saved);
+    requests.push(String(init.body));
+    const command = JSON.parse(String(init.body));
+    if (requests.length === 2) saved = { ...value, lifecycle: 'Finished', finish: {
+      actionId: command.actionId, finishedAt: new Date().toISOString(), expected: command.expected,
+      unknownTargetIds: unrecordedTargets(value).map(t => t.targetId).sort(), planCompleted: false,
+    } };
+    return response({ replayed: requests.length > 1, outcomeCursor: '1', outcome: {
+      status: 'Accepted', actionId: command.actionId, commandType: 'FinishExecution', acceptedSequence: '1',
+      result: { executionId: value.executionId, planId, occurrenceId: value.initial.occurrence.id, planCompleted: false },
+    } });
+  }));
+  render(<Workout accountId={accountId} ownershipEpoch={0} executionId={value.executionId} />);
+  const begin = await screen.findByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' });
+  await waitFor(() => expect(begin).toBeEnabled());
+  fireEvent.click(begin);
+  fireEvent.click(await screen.findByText('Finish anyway'));
+  const retry = await screen.findByText('Check finish again');
+  expect(screen.queryByLabelText('Session review')).toBeNull();
+  fireEvent.click(retry);
+  const recap = within(await screen.findByLabelText('Session review'));
+  expect(recap.getByText('Back to Today')).toBeVisible();
+  expect(recap.getByText('Progress')).toHaveAttribute('href', expect.stringContaining('&view=progress'));
+  expect(requests).toEqual([requests[0], requests[0]]);
+  expect(sessionStorage.getItem('trainer2-finish:' + accountId + ':' + value.executionId)).toBeNull();
+});
+
+it('integrates one active panel with finish controls across input-state updates', async () => {
+  const value = openExecution();
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(value)));
   render(<Workout accountId={accountId} ownershipEpoch={0} executionId={value.executionId} />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Finish workout' })).toBeEnabled(), { timeout: 5000 });
+  await waitFor(() => expect(screen.getByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' })).toBeEnabled(), { timeout: 5000 });
   fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '8' } });
   expect(screen.getAllByRole('region', { name: 'Active set' })).toHaveLength(1);
   expect(screen.getAllByLabelText(/Actual reps/)).toHaveLength(1);
-  expect(screen.getByRole('button', { name: 'Finish workout' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' })).toBeDisabled();
 });
 
 import { recordRest, restRemaining, readRest } from './rest-state';
@@ -550,8 +757,14 @@ it('exposes timer adjustments without disclosure and clamps below zero without c
   const record = { executionId: randomUUID(), targetId: randomUUID(), performedSetId: randomUUID(), actionId: randomUUID(), version: 1, reason: null,
     recordedAt: new Date(now).toISOString(), result: { reps: null, measurement: null, rir: null } };
   const timer = { ...recordRest(null, record, true)!, deadline: state.deadline };
-  render(<RestBar state={timer} storageKey="timer-test" onChange={change} />);
+  const view = render(<RestBar state={timer} storageKey="timer-test" onChange={change} />);
   fireEvent.click(await screen.findByRole('button', { name: '+30 seconds' }));
+  expect(screen.getByRole('timer', { name: 'Rest remaining' })).not.toHaveAttribute('aria-live');
+  if (v6Logger) {
+    view.rerender(<RestBar state={change.mock.calls[0][0]} storageKey="timer-test" onChange={change} />);
+    expect(screen.getByRole('status')).toHaveTextContent(/Rest adjusted to \d+ seconds/);
+    view.rerender(<RestBar state={timer} storageKey="timer-test" onChange={change} />);
+  }
   expect(change.mock.calls[0][0].deadline).toBe(timer.deadline + 30000);
   fireEvent.click(screen.getByRole('button', { name: '−30 seconds' }));
   const adjusted = change.mock.calls[1][0];
@@ -576,12 +789,12 @@ it('returns from a recorded-set edit without discarding input for either target'
   render(<ActiveHarness value={value} read={async () => [recorded]} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Log set' })).toBeEnabled());
   fireEvent.change(screen.getByLabelText('Set 2 Actual reps'), { target: { value: '11' } });
-  fireEvent.click(screen.getByRole('button', { name: /, set 1, recorded/ }));
-  expect(screen.getByText('EDIT SAVED SET')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: recordedFirstSet }));
+  expect(screen.getByText(studioEnabled ? /Edit saved set/ : 'EDIT SAVED SET')).toBeVisible();
   fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '9' } });
   fireEvent.click(screen.getByRole('button', { name: 'Return to active set' }));
   expect(screen.getByLabelText('Set 2 Actual reps')).toHaveValue('11');
-  fireEvent.click(screen.getByRole('button', { name: /, set 1, recorded/ }));
+  fireEvent.click(screen.getByRole('button', { name: pilotLogger ? / set 1, draft$/ : /, set 1, recorded/ }));
   expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('9');
 });
 
@@ -590,8 +803,8 @@ it('keeps legacy sparse results compact in the exercise queue', () => {
   value.results = [{ executionId: value.executionId, targetId: value.initial.positions[0].targets[0].id, performedSetId: randomUUID(), actionId: randomUUID(), version: 1, reason: null,
     recordedAt: new Date().toISOString(), result: { reps: null, measurement: null, rir: '3' } }];
   render(<ActiveHarness value={value} read={async () => value.results} />);
-  expect(screen.getByRole('button', { name: /, set 1, recorded/ })).toHaveTextContent(/1· 3 RIR/);
-  expect(screen.getByRole('button', { name: /, set 1, recorded/ })).not.toHaveTextContent('unspecified');
+  expect(screen.getByRole('button', { name: recordedFirstSet })).toHaveTextContent(pilotLogger ? /1.*\u2713/ : /1· 3 RIR/);
+  expect(screen.getByRole('button', { name: recordedFirstSet })).not.toHaveTextContent('unspecified');
 });
 
 it('offers Finish in the ready card for a mix of logged and explicitly skipped sets', async () => {
@@ -623,11 +836,11 @@ it.each([-180, 200])('aligns the active card beneath the sticky timer regardless
     fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
     await screen.findByLabelText('Set 2 Actual reps');
-    expect(screen.getByLabelText('Rest timer')).toBeVisible();
+    expect(screen.getByRole('complementary', { name: 'Rest timer' })).toBeVisible();
     expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ top: -192 }));
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss rest timer' }));
-    await waitFor(() => expect(screen.queryByLabelText('Rest timer')).toBeNull());
-    fireEvent.click(screen.getAllByRole('button', { name: /, set 1, unrecorded/ }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Rest timer' })).toBeNull());
+    fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(1) }).at(-1)!);
     expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ top: -116 }));
   } finally { rect.mockRestore(); scroll.mockRestore(); }
 });
@@ -647,7 +860,7 @@ it('keeps finished and skipped current-week selection read-only and never offers
     week: {index:0, firstOccurrenceId:document.occurrences[0].id, occurrenceIds:document.occurrences.slice(0,4).map(o=>o.id),ready:false,final:false}};
   const fetch = vi.fn().mockResolvedValue(response(value)); vi.stubGlobal('fetch',fetch);
   render(<Workout accountId={accountId} ownershipEpoch={0} planId={planId} document={document} />);
-  await waitFor(()=>expect(screen.getByRole('button',{name:'Start workout'})).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start workout' })).toBeEnabled(), { timeout: 5000 });
   fireEvent.click(screen.getByRole('button',{name:/Select Lower A, workout 1/}));
   expect(screen.getByRole('link',{name:'View results'})).toHaveAttribute('href',`/trainer2/dev/executions/${finishedId}`);
   expect(screen.queryByRole('button',{name:'Start workout'})).toBeNull();
@@ -682,11 +895,18 @@ it('keeps program browsing read-only and session status visible before expansion
     })),
   };
   render(<TrainingOverview document={document} next={read} program onSelect={onSelect} />);
-  expect(screen.getByRole('heading', { name: process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? /^\d+ weeks? of training$/ : 'One clear plan.' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: v6Shell ? /^Week 1 of \d+/ : studioEnabled ? /^\d+ weeks? of training$/ : 'One clear plan.' })).toBeVisible();
   expect(screen.getByText('Finished', { exact: true })).toBeVisible();
   expect(screen.getByText('Skipped', { exact: true })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: /^Week 2/ }));
   expect(screen.getByRole('heading', { name: 'Week 2 workouts' })).toBeVisible();
+  if (v6Shell) {
+    expect(screen.getByText('Preview')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'View lineup' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Week 1' }));
+    expect(screen.getByRole('heading', { name: 'Week 1 workouts' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'View lineup' })).toHaveAttribute('href', '/trainer2/dev/drafts?planId=' + planId + '&view=train');
+  }
   expect(onSelect).not.toHaveBeenCalled();
   expect(JSON.stringify(document)).toBe(before);
   expect(screen.queryByRole('button', { name: 'Start workout' })).toBeNull();

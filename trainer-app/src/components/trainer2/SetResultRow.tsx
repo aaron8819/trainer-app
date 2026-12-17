@@ -1,7 +1,7 @@
 'use client';
 import { PlateGuide } from './PlateGuide';
 import { defaultRack, type Rack } from './plate-math';
-import { studioEnabled } from './studio';
+import { studioEnabled, v6Logger } from './studio';
 import { skipSetCommand, skipSetResponse, type SkipSetCommand, type SetSkip } from '@/lib/trainer2-contracts/skip-set';
 import { assignmentBinding, type AssignmentBinding } from '@/lib/trainer2-contracts/exercise-swap';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
@@ -56,6 +56,7 @@ export function resultLabel(r: PerformedResult | null) {
   return `${loadLabel(r.measurement)} × ${r.reps ? `${r.reps.value}${r.reps.basis === 'perSide' ? ' per side' : r.reps.basis === 'alternating' ? ' alternating' : ''}` : 'reps unspecified'} · ${r.rir === null ? 'RIR unspecified' : `${r.rir} RIR`}`;
 }
 type PilotControls = {
+  recover?: () => void;
   goal: import('./WorkoutCoach').WorkingGoal;
   step: number; extra: boolean; openTimer: () => void;
   later?: () => void; add: () => void;
@@ -394,11 +395,17 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
       pilot.undo();
       save(true);
     }}>Logged <u>Undo</u></button>, pilot.notice);
+  if (!active && pilot?.recover && draft?.pending && !busy) {
+    return <button type="button" className={styles.recovery} disabled={locked} onClick={pilot.recover}>
+      Review unconfirmed save · {exercise?.name} · Set {number}
+    </button>;
+  }
   if (!active || (retainedOnly && !draft)) return notice || null;
   const weightStep = pilot?.step ?? 1;
   const plateGuide = platesOpen && <PlateGuide weight={f?.load ?? ''} rack={rack}
     onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total)); setPlatesOpen(false); }} />;
-  const feedback = busy && draft?.pending ? 'Saving…' : message;
+  const feedback = busy && draft?.pending ? 'Saving…' : message ||
+    (pilot?.recover && draft?.pending ? 'Save unconfirmed. Retry uses the original request.' : '');
   const options = (draft || compact) && f ? (<fieldset disabled={disabled} className={styles.setOptions}><details className="text-sm"><summary className="min-h-11 cursor-pointer py-2 text-slate-500"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 3 .7-1h4.6L15 3l.5 2 2 .9 1.9-.6 2.3 4-.9 1.5v2.4l.9 1.5-2.3 4-1.9-.6-2 .9-.5 2-.7 1H9.7L9 21l-.5-2-2-.9-1.9.6-2.3-4 .9-1.5v-2.4l-.9-1.5 2.3-4 1.9.6 2-.9Z"/><circle cx="12" cy="12" r="3"/></svg>Set options</summary>
         <div className="grid grid-cols-2 gap-2">
 
@@ -409,7 +416,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
         </div>
         {activePanel && saved?.result && !draft?.conflict && <button className={control + ' mt-2'} onClick={() => { if (!currentDraft.current) begin(); if (clearing) save(true); else setClearing(true); }}>{clearing ? 'Confirm clear erroneous result' : 'Clear erroneous result'}</button>}
       </details></fieldset>) : null;
-  return <div className={activePanel ? "mt-2" : "mt-3 rounded-lg bg-slate-50 p-3"} aria-label={`Set ${number} actual result`}>
+  return <div className={activePanel ? "mt-2" : "mt-3 rounded-lg bg-slate-50 p-3"} role="group" aria-label={`Set ${number} actual result`}>
     {!activePanel && <p className="text-sm font-medium">{saved ? `Saved result: ${resultLabel(saved.result)}` : 'Not recorded'}</p>}
     {historical && history.length > 0 && <details className="mt-2 text-sm"><summary className="min-h-11 cursor-pointer">Result history</summary><ol className="space-y-2">{[...history].sort((a, b) => a.version - b.version).map(r => <li key={r.version}><p>{r.version === 1 ? 'Original record' : 'Correction'} · v{r.version}{r.version === finishVersion ? ' · Acknowledged at finish' : ''}</p><p>{resultLabel(r.result)}</p><p>{r.recordedAt} · {r.reason ?? 'Recorded result'}</p></li>)}</ol></details>}
     {saved?.reason && <p className="text-xs text-slate-600">Correction: {saved.reason}</p>}
@@ -417,6 +424,8 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     {skipped && !saved && !compact && <div className="py-3"><p className="mb-2 text-sm">Skipped · no performed result</p><button className={control} disabled={locked || readOnly} onClick={() => setReopening(true)}>Log this set</button></div>}
     <p className={feedback ? styles.feedback : 'sr-only'} role="status"
       tabIndex={message ? 0 : undefined} aria-live="polite">{feedback}</p>
+    {pilot?.recover && draft?.pending && !busy &&
+      <button type="button" className={styles.recovery} onClick={() => void submit(draft.pending!)}>Retry save</button>}
     {notice}
     {(draft || compact) && f && <fieldset disabled={disabled} className="mt-2 space-y-3">
       <legend className="sr-only">{draft?.pending ? 'Pending confirmation' : 'Set values'}{draft?.base ? ` · editing v${draft.base.version}` : ''}</legend>
@@ -431,6 +440,9 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
             ◷ {restSeconds ? Math.floor(restSeconds / 60) + ':' + String(restSeconds % 60).padStart(2,'0') : 'Off'}
           </button> : restSeconds !== undefined && <span>Rest {restSeconds ? Math.floor(restSeconds / 60) + ':' + String(restSeconds % 60).padStart(2,'0') : 'off'}</span>}
         </div>
+        {v6Logger && pilot && previous?.reps && !previous.measurement && <p className={styles.lastResult}>
+          Last · {previous.reps.value} reps{previous.reps.basis === 'perSide' ? ' per side' : previous.reps.basis === 'alternating' ? ' alternating' : ''} · Weight not recorded
+        </p>}
         {last && <div className={styles.repeat}>
           <span>Last · {last.load && last.load + ' × '}{last.reps}{last.rir !== '' && ' · ' + last.rir + ' RIR'}</span>
           {!saved && !draft && !skipped && <button type="button" className="font-semibold underline" onClick={() => {
@@ -511,7 +523,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     {activePanel && optionsMount ? createPortal(options, optionsMount) : options}
     {readOnly && draft && <p>This workout attempt is closed. Retained input cannot change it.</p>}
     {readOnly && draft && !draft.pending && <button className={control} onClick={() => store(null)}>Discard retained input</button>}
-    {draft?.pending && !busy && <button className={control + ' mt-2'} onClick={() => void submit(draft.pending!)}>Retry save</button>}
+    {!pilot?.recover && draft?.pending && !busy && <button className={control + ' mt-2'} onClick={() => void submit(draft.pending!)}>Retry save</button>}
 
   </div>;
 }

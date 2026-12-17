@@ -3,6 +3,41 @@
 :global(html):has(.shell[data-logging]) { scroll-padding-bottom: env(safe-area-inset-bottom); }
 .shell { --trainer2-nav-clearance: 0px; min-height: 100dvh; background: #f6f5f1; color: #171a18; font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .shell[data-logging] > main { padding-bottom: 0; }
+.shell[data-v6] :focus-visible { outline: 3px solid light-dark(#1573ce,#92cbff); outline-offset: 2px; }
+.skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.skip:focus { position: fixed; top: 8px; left: 8px; z-index: 60; padding: 12px; background: var(--pilot-card); }
+.shell[data-v6] .mastInner { flex-wrap: wrap; height: auto; min-height: 60px; }
+.shell[data-v6] .tabs button {
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: 44px; padding: 0 16px; font-weight: 600; cursor: pointer;
+}
+.more {
+  margin: auto; width: min(22rem, 92vw); max-height: 90dvh; overflow: auto;
+  background: var(--pilot-card); color: var(--pilot-ink); border-radius: 20px; padding: 16px;
+}
+.more::backdrop { background: #102c2566; }
+.more form { text-align: right; }
+.more a, .more button { min-height: 44px; padding: 12px; font-weight: 600; cursor: pointer; }
+.more a { display: block; border-top: 1px solid var(--pilot-line); }
+@media (max-width: 799px) {
+  :global(html):has(.shell[data-v6] .tabs) { scroll-padding-bottom: calc(var(--trainer-v6-dock, 96px) + 12px); }
+  .shell[data-v6]:has(.tabs) {
+    --trainer2-nav-clearance: var(--trainer-v6-dock, 96px);
+    padding-bottom: calc(var(--trainer2-nav-clearance) + 12px);
+  }
+  .shell[data-v6]:not([data-keyboard]) .tabs {
+    display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 0; padding-inline: 0;
+    container: dock / inline-size; font-size: 1rem; align-items: stretch;
+  }
+  .shell[data-v6] .tabs :is(a, button) {
+    grid-column: span 6; flex-direction: column; min-width: 0; min-height: 48px; padding: 4px 0;
+    font-size: .75rem; letter-spacing: -.025em; overflow-wrap: anywhere;
+  }
+  @container dock (width < 20em) {
+    .shell[data-v6] .tabs > :is(a, button) { grid-column: span 10; }
+    .shell[data-v6] .tabs > :nth-child(n+4) { grid-column: span 15; }
+  }
+}
 .navigation { display: flex; align-items: center; gap: 8px; max-width: 1064px; margin: auto; padding: 12px 28px; border-bottom: 1px solid #dcded5; }
 .brand { margin-right: auto; font-weight: 700; font-size: 20px; }
 .navIcon { display: none; }

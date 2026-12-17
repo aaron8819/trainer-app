@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { v6Shell } from './studio';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Trainer2Shell, useTrainer2Destination } from './Trainer2Shell';
 
 const trainingLabel = process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? 'Today' : 'Training';
@@ -22,6 +23,13 @@ describe('Trainer2 shell destinations', () => {
     view.rerender(<Trainer2Shell><Owner id="plan-a" /></Trainer2Shell>);
     await waitFor(() => expect(screen.getByRole('navigation')).toBeVisible());
     expect(document.querySelector('[data-trainer2-shell]')).not.toHaveAttribute('data-logging');
+    if (v6Shell) {
+      expect(screen.getByRole('navigation').querySelector('[aria-current]')).toBeNull();
+      for (const name of ['Today', 'Train', 'Progress', 'Program']) {
+        const suffix = name === 'Today' ? '' : '&view=' + name.toLowerCase();
+        expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/trainer2/dev/drafts?planId=plan-a' + suffix);
+      }
+    }
     route.pathname = '/trainer2/dev/drafts';
     view.rerender(<Trainer2Shell><Owner id="plan-a" logging /></Trainer2Shell>);
     expect(screen.getByRole('navigation')).toBeVisible();
@@ -51,6 +59,7 @@ describe('Trainer2 shell destinations', () => {
     route.pathname = '/trainer2/dev/executions/execution-a'; route.query = '';
     view.rerender(<Trainer2Shell><Owner id="active-plan" /></Trainer2Shell>);
     await waitFor(() => expect(screen.getByRole('link', { name: trainingLabel }).getAttribute('href')).toContain('active-plan'));
+    if (v6Shell) fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('link', { name: 'Builder' }).getAttribute('href')).toBe('/trainer2/dev/drafts?view=builder&planId=draft-a');
   });
   it.runIf(trainingLabel === 'Today')('links all four pilot tabs to the active program', async () => {
@@ -58,7 +67,12 @@ describe('Trainer2 shell destinations', () => {
     render(<Trainer2Shell><Owner id="plan-a" /></Trainer2Shell>);
     expect((await screen.findByRole('link', { name: 'Progress' })).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Train' })).toHaveAttribute('href', '/trainer2/dev/drafts?planId=plan-a&view=train');
-    expect(screen.getByRole('navigation').textContent).toBe('TodayTrainProgressProgram');
+    if (v6Shell) {
+      expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#trainer-content');
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      expect(screen.getByRole('dialog', { name: 'More' })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/trainer2/auth');
+    } else expect(screen.getByRole('navigation').textContent).toBe('TodayTrainProgressProgram');
   });
   it('keeps device access and sign-in minimal', () => {
     route.pathname = '/trainer2/auth';
@@ -71,6 +85,7 @@ describe('Trainer2 shell destinations', () => {
     const view = render(<Trainer2Shell><Owner id="plan-a" builder /></Trainer2Shell>);
     await waitFor(() => expect(screen.getByRole('link', { name: 'Builder' }).getAttribute('href')).toContain('planId=plan-a'));
     view.rerender(<Trainer2Shell><Owner id="plan-a" /></Trainer2Shell>);
+    if (v6Shell) fireEvent.click(await screen.findByRole('button', { name: 'More' }));
     await waitFor(() => expect(screen.getByRole('link', { name: 'Builder' }).getAttribute('href')).toBe('/trainer2/dev/drafts?view=builder'));
   });
 });

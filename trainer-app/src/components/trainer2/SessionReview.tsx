@@ -2,6 +2,9 @@ import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { executionPositions } from '@/lib/engine/trainer2/execution-targets';
 import { effectiveOccurrence } from '@/lib/engine/trainer2/exercise-swap';
 import { exerciseTitle } from './exercise-title';
+import { trainingUrl } from './training-summary';
+import { v6Shell } from './studio';
+import styles from './TrainingOverview.module.css';
 
 export function SessionReview({ execution }: { execution: ExecutionRead }) {
   const positions = executionPositions(execution);
@@ -32,13 +35,26 @@ export function SessionReview({ execution }: { execution: ExecutionRead }) {
   ].filter(Boolean).join(' · ');
   const efforts = logged.flatMap(r => r.rir === null ? [] : [Number(r.rir)]);
   const duration = execution.finish && Math.round((Date.parse(execution.finish.finishedAt) - Date.parse(execution.initial.startedAt)) / 60000);
-  return <section className="my-4 rounded-2xl bg-[#18342c] p-5 text-white" aria-label="Session review">
-    <h3 className="text-xl font-semibold">Session review</h3>
-    <p className="mt-3 text-3xl font-bold tracking-tight text-[#d4f67b]">{logged.length} {logged.length === 1 ? 'set' : 'sets'} logged</p>
+  const home = trainingUrl(execution.initial.planId);
+  const repCounts = logged.flatMap(result => result.reps ? [result.reps.value] : []);
+  return <section className={v6Shell ? styles.snapshot : 'my-4 rounded-2xl bg-[#18342c] p-5 text-white'} aria-label="Session review">
+    {v6Shell ? <>
+      <p>{execution.initial.stage.name} · Workout finished</p>
+      <h2 tabIndex={-1} ref={focusReview}>{execution.initial.occurrence.name}</h2>
+      <strong>{logged.length} of {targets.length} sets logged</strong>
+    </> : <>
+      <h3 className="text-xl font-semibold">Session review</h3>
+      <p className="mt-3 text-3xl font-bold tracking-tight text-[#d4f67b]">{logged.length} {logged.length === 1 ? 'set' : 'sets'} logged</p>
+    </>}
     {changes && <p>{changes}</p>}
-    <p>{logged.reduce((sum, r) => sum + (r.reps?.value ?? 0), 0)} recorded reps
+    <p>{v6Shell && !repCounts.length ? 'Reps not recorded' : repCounts.reduce((sum, n) => sum + n, 0) + ' recorded reps'}
       {efforts.length > 0 && ' · ' + (efforts.reduce((sum, n) => sum + n, 0) / efforts.length).toFixed(1) + ' average RIR'}
       {duration != null && Number.isFinite(duration) && ' · ' + duration + ' min including breaks'}</p>
+    {v6Shell && <nav aria-label="After workout">
+      <a href={home}>Back to Today</a>
+      <a href={home + '&view=progress'}>Progress</a>
+      <a href={home + '&view=program'}>Program</a>
+    </nav>}
     <p className="mt-1 text-sm">Working sets against the planned rep range, including corrections.</p>
     <ul className="divide-y divide-white/20">{rows.map(({ position, total, comparable, below, above }) =>
       <li key={position.id} className="py-3"><strong>{exerciseTitle(position.exercise)}</strong>
@@ -51,4 +67,9 @@ export function SessionReview({ execution }: { execution: ExecutionRead }) {
       </li>)}</ul>
     <p className="text-sm text-[#d4f67b]">Review load and effort alongside reps before changing your next workout.</p>
   </section>;
+}
+
+function focusReview(heading: HTMLHeadingElement | null) {
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView?.({ block: 'start' });
 }

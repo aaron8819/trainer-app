@@ -244,6 +244,9 @@ function activeFixture(source = occurrence) {
   workout.positions[1].exercise.name = workout.positions[0].exercise.name;
   workout.positions[1].role = 'Accessory';
   workout.positions[0].targets[1].rir = '0';
+  return executionFixture(workout);
+}
+function executionFixture(workout: typeof occurrence) {
   return { contentHash: 'a'.repeat(64), executionId: randomUUID(), lifecycle: 'Open', results: [], initial: { accountId, occurrence: workout,
     positions: workout.positions.map(p => ({ id: randomUUID(), sourcePositionId: p.id, targets: p.targets.map(t => ({ id: randomUUID(), sourceTargetId: t.id })) })) } } as unknown as ExecutionRead;
 }
@@ -649,8 +652,8 @@ describe('Single active set and queue', () => {
 
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '@/lib/trainer2-contracts/canonical-json';
-function openExecution(source = occurrence) {
-  const value = { ...activeFixture(source), finish: null }, document = createHypertrophyPlan();
+function openExecution(source = occurrence, fixture = activeFixture(source)) {
+  const value = { ...fixture, finish: null }, document = createHypertrophyPlan();
   const digest = (v: unknown) => createHash('sha256').update(canonicalJson(v)).digest('hex');
   const instructions = { version: 1, restrictions: [], exceptions: [] };
   value.initial = { ...value.initial, schemaVersion: 1, kind: 'START', provenance: 'VERIFIED_START', policyVersion: 'trainer2-start-v1',
@@ -683,6 +686,147 @@ it.runIf(v6Shell)('keeps Resume bound to the open execution while previewing a d
 });
 
 import { unrecordedTargets } from '@/lib/trainer2-contracts/workout-finish';
+import { Profiler, type ReactNode } from 'react';
+
+it.runIf(v6Logger && process.env.TRAINER_BASELINE === '1')('measures the synthetic workout journey', async () => {
+  mockDialogs();
+  const plan = createHypertrophyPlan();
+  const first = plan.occurrences[0];
+  const value = openExecution(first, executionFixture(first));
+  const { executionId } = value;
+  const previous = { executionId: randomUUID(), workoutName: 'Previous Lower A', deload: false,
+    finishedAt: '2026-10-01T12:00:00.000Z', sets: [{ number: 1, result: {
+      measurement: null, reps: { value: 12, basis: 'total' }, rir: '2',
+    } }] };
+  const path = '/api/trainer2/executions/' + executionId;
+  const results: SavedSetResult[] = [];
+  const record = activeTransport(results);
+  let started = false;
+  let saved: ExecutionRead = value;
+  const requests: { route: string; body: Response; signal?: AbortSignal | null }[] = [];
+  const assign = vi.fn();
+  vi.stubGlobal('location', { ...window.location, assign });
+
+  function serve(url: string, init: RequestInit) {
+    if (url === '/api/trainer2/plans/' + planId + '/next') {
+      return response({ ...next, occurrence: first, execution: started ? saved : null,
+        occurrences: plan.occurrences.map(o => ({ occurrenceId: o.id, name: o.name,
+          stageName: 'Week 1', status: 'Pending', skip: null })) });
+    }
+    if (url === path) return response(saved);
+    if (url.startsWith(path + '/history?')) {
+      const params = new URL(url, 'https://fixture.test').searchParams;
+      const positionId = params.get('positionId')!;
+      if (params.get('view') === 'coach') {
+        return response({ executionId, assignment: currentAssignment(saved, positionId), deload: false, exposures: [] });
+      }
+      return response({ executionId, positionId, assignment: currentAssignment(saved, positionId),
+        limited: false, nextCursor: null,
+        sessions: positionId === value.initial.positions.at(-1)?.id ? [previous] : [] });
+    }
+    const command = JSON.parse(String(init.body));
+    const { actionId, commandType } = command;
+    const accepted = (result: unknown) => response({ replayed: false, outcomeCursor: '3', outcome: {
+      status: 'Accepted', actionId, commandType, acceptedSequence: '3', result,
+    } });
+    if (url === '/api/trainer2/executions/start') {
+      started = true;
+      return accepted({ executionId, planId, revisionId, occurrenceId: first.id, contentHash: value.contentHash });
+    }
+    if (url === '/api/trainer2/executions/results') {
+      const reply = record(url, init);
+      saved = { ...value, results: [...results] };
+      return reply;
+    }
+    if (url === '/api/trainer2/executions/finish') {
+      saved = { ...saved, lifecycle: 'Finished', finish: {
+        actionId, finishedAt: new Date().toISOString(), expected: command.expected,
+        unknownTargetIds: unrecordedTargets(saved).map(t => t.targetId).sort(), planCompleted: false,
+      } };
+      return accepted({ executionId, planId, occurrenceId: first.id, planCompleted: false });
+    }
+    throw new Error('Unexpected request ' + url);
+  }
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const reply: Response = serve(url, init);
+    const route = url.startsWith(path + '/') ? new URL(url, 'https://fixture.test').searchParams.get('view')!
+      : url === path ? 'execution' : url.split('/').pop()!;
+    requests.push({ route, body: reply.clone(), signal: init.signal });
+    return reply;
+  });
+
+  let commits = 0;
+  const mount = (child: ReactNode) => render(<Profiler id="Workout" onRender={() => commits++}>{child}</Profiler>);
+  const measurements: { step: string; ms: number; commits: number; requests: number; aborted: number; bytes: number }[] = [];
+  async function measure(step: string, expected: string[], run: () => Promise<void>) {
+    const before = commits;
+    const start = performance.now();
+    await run();
+    const ms = Math.round(performance.now() - start);
+    const calls = requests.splice(0);
+    // Allow removal of the superseded history pair on resume.
+    const routes = calls.map(c => c.route);
+    if (step === 'Resume' && routes.length > expected.length) {
+      expect(routes, step).toEqual([...expected, 'coach', 'assigned']);
+      expect(calls.slice(2, 4).every(c => c.signal?.aborted)).toBe(true);
+    } else {
+      expect(routes, step).toEqual(expected);
+    }
+    const sizes = await Promise.all(calls.map(async c => (await c.body.arrayBuffer()).byteLength));
+    measurements.push({ step, ms, commits: commits - before, requests: calls.length,
+      aborted: calls.filter(c => c.signal?.aborted).length, bytes: sizes.reduce((sum, n) => sum + n, 0) });
+  }
+  const home = <Workout accountId={accountId} ownershipEpoch={0} planId={planId} document={plan} />;
+  const logger = <Workout accountId={accountId} ownershipEpoch={0} executionId={executionId} />;
+  const button = (name: string) => screen.getByRole('button', { name });
+  await measure('Today', ['next'], async () => {
+    mount(home);
+    await waitFor(() => expect(button('Start workout')).toBeEnabled());
+  });
+  await measure('Start', ['start', 'execution', 'coach', 'assigned'], async () => {
+    fireEvent.click(button('Start workout'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/trainer2/dev/executions/' + executionId));
+    cleanup();
+    mount(logger);
+    await screen.findByLabelText('Set 1 Actual reps');
+    await screen.findByRole('button', { name: /^No match/ });
+  });
+  await measure('Log', ['results', 'execution'], async () => {
+    fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '8' } });
+    fireEvent.click(button('Log set'));
+    await screen.findByLabelText('Set 2 Actual reps');
+    expect(results).toHaveLength(1);
+    expect(results[0].result?.reps?.value).toBe(8);
+  });
+  await measure('Switch', ['coach', 'assigned'], async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(1) }).at(-1)!);
+    await screen.findByLabelText('Set 1 Actual reps');
+    await screen.findByText(/Results for Previous Lower A/);
+  });
+  await measure('History', [], async () => {
+    fireEvent.click(button('History'));
+    const history = within(await screen.findByRole('dialog', { name: 'Exercise history' }));
+    expect(history.getByText('12')).toBeVisible();
+    fireEvent.click(history.getByText('Close history'));
+  });
+  cleanup();
+  await measure('Resume', ['next', 'execution', 'coach', 'assigned'], async () => {
+    mount(home);
+    expect(await screen.findByRole('link', { name: 'Resume workout' }))
+      .toHaveAttribute('href', '/trainer2/dev/executions/' + executionId);
+    cleanup();
+    mount(logger);
+    await screen.findByLabelText('Set 1 Actual reps');
+    expect(screen.getAllByRole('button', { name: unrecordedSet(1) }).at(-1)).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByText(/Results for Previous Lower A/);
+  });
+  await measure('Finish', ['finish', 'execution'], async () => {
+    fireEvent.click(button('Review workout'));
+    fireEvent.click(await screen.findByText('Finish anyway'));
+    await screen.findByLabelText('Session review');
+  });
+  console.table(measurements);
+}, 30000);
 
 it.runIf(v6Shell)('shows the recap only after a confirmed finish read and retries the same request', async () => {
   mockDialogs();

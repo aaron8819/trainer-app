@@ -8,6 +8,57 @@ Choose explicit owning-test paths for focused Trainer2 feedback; `test:fast` cov
 legacy owners. Publish authorized drafts before final browser/visual acceptance so hosted CI starts
 early. Do not rerun a full local inventory merely to duplicate qualified exact-candidate hosted evidence.
 
+## Trainer2 V6 component baseline
+
+Run from `trainer-app` with lockfile dependencies installed. This opt-in test uses the real
+Workout component and mocked fetch responses in jsdom. It needs no credentials or database.
+Use a fresh PowerShell session so the flags stay local to the run.
+
+```powershell
+$env:TRAINER_CREDENTIAL_FREE_TEST = '1'
+$env:NEXT_PUBLIC_TRAINER_STUDIO = '1'
+$env:NEXT_PUBLIC_TRAINER_PILOT_LOGGER = '1'
+$env:NEXT_PUBLIC_TRAINER_V6 = '1'
+$env:TRAINER_BASELINE = '1'
+# On Node 26 let jsdom provide localStorage.
+if ((node -p "process.versions.node.split('.')[0]") -eq '26') { $env:NODE_OPTIONS = '--no-experimental-webstorage' }
+1..3 | ForEach-Object {
+  npm run test -- src/components/trainer2/Workout.test.tsx -t "measures the synthetic"
+  if ($LASTEXITCODE -ne 0) { throw 'Baseline failed' }
+}
+```
+
+Verify one passing test and a table per run. The fixture uses the starter Lower A workout
+(five exercises, 13 sets). It logs eight reps on the first set, switches to the last exercise,
+opens its prior session, remounts via Today with the selection retained and confirms a partial finish.
+Navigation checks the destination and remounts the component without loading a browser route.
+
+Reference measurements from three fresh Vitest processes on Windows, Node 26.13.0,
+Vitest 4.0.18, application base `095a4b0a`. Counts and sizes agreed across runs.
+
+| Checkpoint | Fetches started | Signals aborted by checkpoint | Mock JSON bytes | React commits | Median test ms (range) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Today mount to enabled Start | 1 | 0 | 7,277 | 5 | 880 (853–1,033) |
+| Start through logger and initial history | 4 | 0 | 8,482 | 8–9 | 832 (758–952) |
+| Enter reps through next set | 2 | 0 | 8,221 | 5–6 | 404 (360–457) |
+| Switch through prior session loaded | 2 | 0 | 830 | 4 | 455 (427–461) |
+| Open history, verify 12 reps and close | 0 | 0 | 0 | 2 | 427 (426–446) |
+| Today through resumed logger and history | 6 | 2 | 24,421 | 6–7 | 497 (464–518) |
+| Review and partial finish through recap | 2 | 0 | 10,165 | 5–6 | 93 (89–97) |
+
+The test checks user outcomes and request sequences. Timings include Testing Library queries,
+React development rendering and mock transport. Compare repeated runs on the same machine.
+Do not use these times as mobile latency or CI thresholds. Bytes include all uncompressed
+mock responses, even when the caller aborts. Profiler commits cover the Workout subtree.
+Server routing, plan loading before mount, SQL, real network traffic, layout and paint are outside this test.
+
+Resume starts coach and assigned-history reads for the first unresolved exercise before
+restoring the selected exercise. Both original signals abort and a second pair starts.
+Check restoring a valid selection before issuing history reads first. Preserve fallback for
+invalid selections and assignment changes. The test also accepts a single pair on resume.
+Logging performs a result write and execution readback. Measure server cost separately
+before changing confirmation behavior. Opening the loaded history needs no further fetch.
+
 Trainer2 Home/Program visual integration: [focused disposable journey, screenshots and separate retained preview](architecture/trainer2/HOME_PROGRAM_DESIGN.md#verification-and-local-preview).
 
 Trainer2 current-week selection: [eligibility, responsive Program, immutable start, migration/recovery and disposable verification](architecture/trainer2/CURRENT_WEEK_SELECTION.md).

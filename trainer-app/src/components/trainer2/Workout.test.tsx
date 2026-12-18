@@ -451,6 +451,49 @@ function unrecordedSet(number: number) {
 const recordedFirstSet = pilotLogger ? / set 1, logged$/ : /, set 1, recorded/;
 
 describe('Single active set and queue', () => {
+  it.runIf(studioEnabled).each(['retained', 'missing', 'malformed'])(
+    'starts history only for the resolved exercise on resume (%s)', async selection => {
+      const value = activeFixture();
+      const [first, second] = value.initial.positions;
+      const retained = selection === 'retained' ? second.targets[1].id : randomUUID();
+      sessionStorage.setItem(`trainer2-active-set:${accountId}:${value.executionId}`,
+        selection === 'malformed' ? '{' : JSON.stringify(retained));
+      const requests: URL[] = [];
+      vi.stubGlobal('fetch', async (url: string) => {
+        requests.push(new URL(url, 'https://fixture.test'));
+        return response({}, 503);
+      });
+      render(<ActiveHarness value={value} read={async () => []} />);
+      await screen.findByLabelText(selection === 'retained' ? 'Set 2 Actual reps' : 'Set 1 Actual reps');
+      expect(requests.map(url => url.searchParams.get('view')).sort()).toEqual(['assigned', 'coach']);
+      for (const url of requests) {
+        expect(url.searchParams.get('positionId')).toBe(selection === 'retained' ? second.id : first.id);
+      }
+    });
+
+  it('guards navigation once across multiple drafts, including an inactive draft', () => {
+    const value = activeFixture();
+    vi.stubGlobal('fetch', activeTransport([]));
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const listeners = vi.spyOn(window, 'addEventListener');
+    const guards = () => listeners.mock.calls.filter(([type]) => type === 'beforeunload');
+    try {
+      const view = render(<><a href="#leave">Leave</a><ActiveHarness value={value} read={async () => []} /></>);
+      expect(guards()).toHaveLength(0);
+      fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
+      fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(2) })[0]);
+      expect(fireEvent.click(screen.getByText('Leave'))).toBe(false);
+      fireEvent.change(screen.getByLabelText('Set 2 Actual reps'), { target: { value: '9' } });
+      expect(fireEvent.click(screen.getByText('Leave'))).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(guards()).toHaveLength(1);
+      const unload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      expect(unload()).toBe(false);
+      view.unmount();
+      expect(unload()).toBe(true);
+    } finally { listeners.mockRestore(); }
+  });
   it.each([false, true])('finishes the current exercise before returning to earlier work (first set explicitly skipped: %s)', async (explicitSkip) => {
     const value = activeFixture(), results: SavedSetResult[] = [];
     if (explicitSkip) value.skips = [{ executionId: value.executionId, targetId: value.initial.positions[0].targets[0].id, actionId: randomUUID(), skippedAt: new Date().toISOString() }];
@@ -749,6 +792,48 @@ it('starts full rest at confirmation and preserves the deadline through retries,
 });
 
 import { RestBar } from './RestBar';
+import { WorkoutClock, runningClock } from './WorkoutClock';
+
+it('stops ticking while paused and resumes with excluded time removed', () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const props = { started: new Date(now - 10000).toISOString(), onToggle: vi.fn() };
+    const view = render(<WorkoutClock {...props} clock={runningClock} />);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText('0:11')).toBeVisible();
+    view.rerender(<WorkoutClock {...props} clock={{ pausedAt: now + 1000, excluded: 0 }} />);
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => vi.advanceTimersByTime(5000));
+    view.rerender(<WorkoutClock {...props} clock={{ pausedAt: null, excluded: 5000 }} />);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText('0:12')).toBeVisible();
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
+
+it('keeps storage sync while idle and stops ticking at the rest deadline', () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const rest = { version: 1 as const, recordedAt: now, event: 'a', seen: ['a'], duration: 1250, deadline: now + 1250 };
+    const props = { storageKey: 'timer-test', onChange: vi.fn() };
+    const view = render(<RestBar {...props} state={null} />);
+    expect(vi.getTimerCount()).toBe(0);
+    window.dispatchEvent(new StorageEvent('storage', { key: props.storageKey, newValue: JSON.stringify(rest) }));
+    expect(props.onChange).toHaveBeenCalledWith(rest);
+    view.rerender(<RestBar {...props} state={rest} />);
+    expect(screen.getByRole('timer')).toHaveTextContent('0:02');
+    act(() => vi.advanceTimersByTime(1250));
+    expect(screen.queryByRole('timer')).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    view.rerender(<RestBar {...props} state={{ ...rest, deadline: Date.now() + 1000 }} />);
+    expect(screen.getByRole('timer')).toHaveTextContent('0:01');
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
 import { MuscleTags } from './MuscleTags';
 it('exposes timer adjustments without disclosure and clamps below zero without changing event identity', async () => {
   const now = Date.now();

@@ -5,16 +5,31 @@ import { v6Logger } from './studio';
 import { readRest, restRemaining, type RestState } from './rest-state';
 
 export function RestBar({ storageKey, state, onChange }: { storageKey: string; state: RestState | null; onChange: (state: RestState | null) => void }) {
-  const [now, setNow] = useState(0);
+  // The parent measures the timer in the same commit that advances the set.
+  const [now, setNow] = useState(Date.now);
   const [announcement, setAnnouncement] = useState<{ deadline: number; seconds: number }>();
   useEffect(() => {
-    const tick = () => setNow(Date.now());
-    tick(); const interval = setInterval(tick, 500);
     const sync = (event: StorageEvent) => { if (event.key === storageKey) onChange(readRest(event.newValue)); };
-    window.addEventListener('storage', sync); document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(interval); window.removeEventListener('storage', sync); document.removeEventListener('visibilitychange', tick); };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
   }, [storageKey, onChange]);
-  if (!state || !now || !restRemaining(state, now)) return null;
+  const deadline = state?.deadline;
+  useEffect(() => {
+    if (!deadline) return;
+    let timeout: ReturnType<typeof setTimeout>;
+    function tick() {
+      clearTimeout(timeout);
+      const time = Date.now();
+      setNow(time);
+      if (deadline && deadline > time && !document.hidden) {
+        timeout = setTimeout(tick, Math.min(500, deadline - time));
+      }
+    }
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearTimeout(timeout); document.removeEventListener('visibilitychange', tick); };
+  }, [deadline]);
+  if (!state || !restRemaining(state, now)) return null;
   const remaining = restRemaining(state, now);
   function adjust(delta: number, at: number) {
     if (!state) return;

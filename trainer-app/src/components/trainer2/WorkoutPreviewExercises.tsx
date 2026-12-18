@@ -2,6 +2,8 @@
 
 import { studioEnabled } from './studio';
 import { useState } from 'react';
+import { PreviousSets } from './PreviousSets';
+import { muscleGroups } from './MuscleTags';
 import { WorkoutWarmup } from './WorkoutWarmup';
 import { exerciseTitle } from './exercise-title';
 import { targetGroups, type WorkoutIntent } from './training-summary';
@@ -46,15 +48,42 @@ export function WorkoutPreviewExercises({ workout }: { workout: WorkoutIntent })
               <path d="m9 5 7 7-7 7" />
             </svg>
           </summary>
-          <div className={styles.exerciseInformation}>
-            {position.role && <div><p>Role in this workout</p><strong>{position.role}</strong></div>}
-            {position.exercise.kind === 'catalogSnapshot' &&
-              position.exercise.equipment.length > 0 && <div>
-                <p>Equipment</p><strong>{position.exercise.equipment.join(' \u00b7 ')}</strong>
-              </div>}
-          </div>
+          {expanded.has(position.id) && <PreviousSets position={position} />}
+          <ExerciseDetails position={position} />
         </details>
       </li>)}
     </ol>
   </section>;
+}
+
+function ExerciseDetails({ position }: { position: WorkoutIntent['positions'][number] }) {
+  const { exercise, targets, role } = position;
+  const muscles = muscleGroups(exercise);
+  const rir = targets[0]?.rir;
+  const rest = targets[0]?.restSeconds;
+  const catalog = exercise.kind === 'catalogSnapshot' ? exercise : null;
+  const recording = catalog && {
+    perImplement: catalog.equipment.includes('Dumbbell') ? 'Weight of one dumbbell' : 'Weight per implement',
+    displayedAssistance: 'Displayed assistance. More assistance makes the lift easier.',
+    barbellTotal: 'Total weight including the bar',
+    machineDisplayed: 'Weight shown on the machine',
+    machinePlatesPerArm: 'Plates added to one arm',
+    machineAddedPlatesTotal: 'Plates added across both sides',
+    smithPlatesTotal: 'Total plates added to the Smith machine',
+    addedExternal: 'Added weight only',
+    bodyweightOnly: 'Bodyweight reps',
+  }[catalog.convention];
+  return <dl className={styles.exerciseInformation}>
+    {muscles?.primary.length ? <><dt>Targets</dt><dd>{muscles.primary.join(', ')}</dd></> : null}
+    {muscles?.secondary.length ? <><dt>Also works</dt><dd>{muscles.secondary.join(', ')}</dd></> : null}
+    {rir != null && targets.every(t => t.rir === rir) && <>
+      <dt>Effort</dt><dd>{rir} {Number(rir) === 1 ? 'rep' : 'reps'} in reserve per set</dd>
+    </>}
+    {rest != null && targets.every(t => t.restSeconds === rest) && <>
+      <dt>Rest</dt><dd>{rest} seconds between sets</dd>
+    </>}
+    {recording && <><dt>Log</dt><dd>{recording}</dd></>}
+    {catalog && <><dt>Equipment</dt><dd>{catalog.equipment.join(' · ')}</dd></>}
+    {role && <><dt>Role</dt><dd>{role}</dd></>}
+  </dl>;
 }

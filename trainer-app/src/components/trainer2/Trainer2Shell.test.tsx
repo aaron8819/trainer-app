@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { v6Shell } from './studio';
+import { studioEnabled, v6Shell } from './studio';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import Loading from '@/app/trainer2/dev/drafts/loading';
 import { Trainer2Shell, useTrainer2Destination } from './Trainer2Shell';
 
 const trainingLabel = process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? 'Today' : 'Training';
@@ -12,6 +13,27 @@ function Owner({ id, builder = false, logging = false }: {
   id?: string; builder?: boolean; logging?: boolean;
 }) { useTrainer2Destination(id, builder, logging); return <p>Owner remains mounted</p>; }
 afterEach(() => { cleanup(); route.pathname = '/trainer2'; route.query = ''; });
+it.runIf(studioEnabled).each([['Dark', '#14201b'], ['Light', '#fffefa']])(
+  'matches browser chrome to saved %s appearance', (appearance, color) => {
+    vi.stubGlobal('localStorage', { getItem: () => appearance });
+    try {
+      render(<Trainer2Shell>Content</Trainer2Shell>);
+      expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute('content', color);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.runIf(v6Shell).each([['', 'Today'], ['train', 'Training'], ['program', 'Program'], ['progress', 'Training']])(
+  'uses the correct route fallback for %s', (view, heading) => {
+    route.query = view ? 'view=' + view : '';
+    render(<Loading />);
+    expect(screen.getByRole('heading', { name: heading })).toBeVisible();
+    expect(screen.getByRole('status').textContent).toBe('Getting your training ready…');
+  },
+);
+
 describe('Trainer2 shell destinations', () => {
   it.each(['/trainer2/dev/executions/execution-a', '/trainer2/workout/execution-a'])('on %s hides navigation only for open logging and restores it for completed review and Training', async path => {
     route.pathname = path;

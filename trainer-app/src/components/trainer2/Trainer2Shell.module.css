@@ -119,6 +119,8 @@
 }
 @media (min-width: 980px) { .shell[data-studio][data-logging] > main { max-width: 1110px; } }
 
+:global(html):has(.shell[data-theme="Dark"]),
+:global(body):has(.shell[data-theme="Dark"]) { background: #14201b; }
 .shell[data-theme="Dark"] { color-scheme: dark; }
 .shell[data-theme="Dark"] {
   --studio-page: var(--pilot-paper);

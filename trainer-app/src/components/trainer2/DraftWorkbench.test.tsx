@@ -1,3 +1,4 @@
+import { v6Shell } from './studio';
 import { reviewActivation } from '@/lib/api/trainer2/instructions';
 import { emptyInstructions } from '@/lib/trainer2-contracts/activation';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -38,7 +39,7 @@ describe('builder save recovery', () => {
     vi.stubGlobal('fetch', fetcher);
     render(<DraftWorkbench accountId="account-a" ownershipEpoch={0}
       initialPlanId={state().planId} />);
-    expect(screen.getByRole('heading', { name: 'Training' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: v6Shell ? 'Today' : 'Training' })).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('Getting your training ready');
     expect(screen.queryByLabelText('Plan name')).toBeNull();
     expect(screen.queryByText('You have no plan yet.')).toBeNull();

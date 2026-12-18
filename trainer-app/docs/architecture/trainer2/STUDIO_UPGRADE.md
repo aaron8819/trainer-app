@@ -8,6 +8,10 @@ Studio uses Today, Train, Progress and Program for an active plan. The existing 
 
 Progress reads up to 20 finished sessions at a time through the authenticated execution reader. Additional pages require Load earlier workouts. Transient network errors and 502, 503 or 504 responses receive up to two retries. Retry results remains available after a failed read. Validation failures do not trigger automatic retries. The review uses the latest non-deload session per workout and compares matched planned sets in adjacent working weeks at equal loads. More, fewer and equal reps appear under Progress, Review and On plan. Baseline means there is no matching comparison. The exercise chart includes added working sets with positive reps and excludes missing RIR from the average. Selecting a chart column opens the saved session.
 
+In V6, Today reserves space for the workout, first set, actions and session plan while data loads. Studio applies the saved appearance before hydration and follows the system when no override is available. Lower-day artwork is selected by the workout name and has no effect on the prescription.
+
+Before starting an eligible workout, expanding a Session plan exercise shows its recorded sets from the last finished occurrence of that workout in the same revision. The preview and first-set reference share one read. The exercise must match the source row and exercise setup. The table uses current saved results, includes added sets, keeps the original set numbers and omits unrecorded or cleared sets. A dash marks a missing field. Without a match, only the current exercise details appear. History never supplies a new target or writes to the logger.
+
 Program lists saved weeks and their prescribed effort. Selecting a week changes the displayed workouts only.
 
 ## What changes

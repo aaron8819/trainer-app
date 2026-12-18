@@ -30,7 +30,7 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const offline = useSyncExternalStore(listenForConnection, () => navigator.onLine === false, () => false);
   const [theme, setTheme] = useState('System');
-  const [systemDark, setSystemDark] = useState(false);
+  const [systemDark, setSystemDark] = useState<boolean | null>(null);
   useEffect(() => {
     if (!studioEnabled) return;
     const prefers = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -44,14 +44,21 @@ export function Trainer2Shell({ children }: { children: React.ReactNode }) {
     restoreAppearance();
     return () => prefers?.removeEventListener?.('change', update);
   }, []);
+  useEffect(() => {
+    if (systemDark === null) return;
+    document.documentElement.removeAttribute('data-studio-dark');
+    document.getElementById('studio-boot-color')?.remove();
+  }, [systemDark]);
   const { keyboardOpen, bottomOffset } = useVisualViewportMetrics();
   const [destination, setDestination] = useState<NavigationState>({ builder: false });
   const report = useCallback((value: Destination) => setDestination(previous => ({ ...value,
     builderId: value.builder ? value.planId : previous.builderId === value.planId ? undefined : previous.builderId })), []);
   const auth = pathname === '/trainer2/auth' || pathname?.startsWith('/trainer2/auth/');
   const logging = destination.logging && /^\/trainer2\/(?:dev\/executions|workout)\/[^/]+$/.test(pathname ?? '');
-  return <div className={styles.shell} data-trainer2-shell data-theme={studioEnabled && (theme === 'Dark' || (theme === 'System' && systemDark)) ? 'Dark' : undefined} data-studio={studioEnabled || undefined} data-auth={auth || undefined}
+  const dark = studioEnabled && (theme === 'Dark' || (theme === 'System' && systemDark));
+  return <div className={styles.shell} data-trainer2-shell data-theme={dark ? 'Dark' : undefined} data-studio={studioEnabled || undefined} data-auth={auth || undefined}
     data-v6={v6Shell || undefined} data-logging={logging || undefined} data-keyboard={keyboardOpen || undefined}>
+    {studioEnabled && systemDark !== null && <meta name="theme-color" content={dark ? '#14201b' : '#fffefa'} />}
     <DestinationContext.Provider value={report}>
       {!auth && !logging && <Suspense><Trainer2Navigation pathname={pathname} destination={destination} bottomOffset={bottomOffset} /></Suspense>}
       {studioEnabled && offline && <p role="alert" className="sticky top-0 z-50 bg-amber-100 p-3 text-center font-semibold text-amber-950">

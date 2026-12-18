@@ -235,7 +235,7 @@ function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', vi
     <Workout key={accountId + ':' + loaded.planId} accountId={accountId} ownershipEpoch={ownershipEpoch} planId={loaded.planId} document={form} studioView={view === 'program' ? undefined : view} program={view === 'program'} />
   </TrainingHomeFrame>;
   if (initialPlanId && !loaded && !uncertain && !conflict) return <TrainingHomeFrame>
-    <TrainingHomeLoading program={view === 'program'} error={loadFailed ? message : undefined}
+    <TrainingHomeLoading today={!view} program={view === 'program'} error={loadFailed ? message : undefined}
       onRetry={() => void reload()} />
   </TrainingHomeFrame>;
   if (templateOpen && form) return <main className={styles.shell}><div className={styles.content}>

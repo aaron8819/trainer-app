@@ -28,9 +28,14 @@ export function WorkoutClock({ clock, started, onToggle }: {
 }) {
   const [now, tick] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => tick(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    if (clock.pausedAt !== null) return;
+    function update() {
+      tick(Date.now());
+      timer = setTimeout(update, 1000);
+    }
+    let timer = setTimeout(update, 0);
+    return () => clearTimeout(timer);
+  }, [clock.pausedAt]);
   const elapsed = Math.max(0, Math.floor(((clock.pausedAt ?? now) - clock.excluded - Date.parse(started)) / 1000) || 0);
   return <div className="flex items-center justify-between text-sm tabular-nums">
     <button type="button" aria-label={clock.pausedAt ? 'Resume timers' : 'Pause timers'} onClick={onToggle} className="flex items-center gap-1">

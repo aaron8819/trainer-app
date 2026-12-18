@@ -103,7 +103,15 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   });
   const firstUnrecorded = (results: SavedSetResult[]) =>
     firstUnresolvedSet(sets, new Map(results.map(r => [r.targetId, r])), execution.skips);
-  const [selected, setSelected] = useState<string | null>(() => firstUnrecorded(execution.results));
+  const key = `trainer2-active-set:${execution.initial.accountId}:${execution.executionId}`;
+  const [selected, setSelected] = useState<string | null>(() => {
+    // Restore before the coach and history effects bind to the first exercise.
+    try {
+      const retained: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+      if (typeof retained === 'string' && sets.some(s => s.id === retained)) return retained;
+    } catch { /* Selection is optional. */ }
+    return firstUnrecorded(execution.results);
+  });
   const selection = useRef({ id: selected, epoch: 0 });
   const latestExecution = useRef(execution);
   const lastConfirmedAddition = useRef<ExecutionRead | null>(null);
@@ -120,7 +128,6 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     latestExecution.current = execution;
     mergeLatestResults(execution.results);
   }, [execution, mergeLatestResults]);
-  const key = `trainer2-active-set:${execution.initial.accountId}:${execution.executionId}`;
   const timerKey = restKey(execution.initial.accountId, execution.executionId);
   const [optionsMount, setOptionsMount] = useState<HTMLDivElement | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -167,8 +174,6 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   useEffect(() => { if (movement.current) { movement.current = false; reveal(); } }, [selected]);
   useEffect(() => {
     try {
-      const retained: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-      if (typeof retained === 'string' && sets.some(s => s.id === retained)) select(retained);
       setRest(readRest(localStorage.getItem(timerKey)));
       if (studioEnabled) setClock(readClock(clockKey));
     } catch { /* Invalid convenience storage does not block logging. */ }

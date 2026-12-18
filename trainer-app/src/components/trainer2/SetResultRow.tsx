@@ -23,7 +23,37 @@ const control = `${baseControl} min-h-11 min-w-0 focus-visible:outline-2 focus-v
 const fieldControl = styles.numeric;
 const stepControl = styles.step;
 const fieldLabel = styles.fieldLabel;
-const checkedNavigation = new WeakSet<Event>();
+
+// Active, hidden and historical editors share one guard until the last draft clears.
+let guardedDrafts = 0;
+function beforeUnload(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = '';
+}
+function confirmNavigation(event: MouseEvent) {
+  if (!(event.target instanceof Element) || !event.target.closest('a[href]')) return;
+  if (!window.confirm('Leave this workout? Your unsaved result input is retained in this tab.')) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}
+function useDraftNavigationGuard(hasDraft: boolean) {
+  useEffect(() => {
+    if (!hasDraft) return;
+    guardedDrafts++;
+    if (guardedDrafts === 1) {
+      window.addEventListener('beforeunload', beforeUnload);
+      document.addEventListener('click', confirmNavigation, true);
+    }
+    return () => {
+      guardedDrafts--;
+      if (!guardedDrafts) {
+        window.removeEventListener('beforeunload', beforeUnload);
+        document.removeEventListener('click', confirmNavigation, true);
+      }
+    };
+  }, [hasDraft]);
+}
 
 const formSchema = z.object({ reps: z.string(), basis: z.enum(['total', 'perSide', 'alternating']),
   load: z.string(), kind: z.enum(['unspecified', 'bodyweight', 'externalLoad', 'addedLoad', 'assistance']),
@@ -162,14 +192,11 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
       }
       setReady(true);
     } catch { setMessage('The retained result request could not be read. Keep this page open and recover browser storage before saving.'); }
-    const beforeUnload = (e: BeforeUnloadEvent) => { if (currentDraft.current) { e.preventDefault(); e.returnValue = ''; } };
-    const click = (e: MouseEvent) => { if (currentDraft.current && !checkedNavigation.has(e) && (e.target as Element)?.closest?.('a[href]')) {
-      checkedNavigation.add(e); if (!window.confirm('Leave this workout? Your unsaved result input is retained in this tab.')) { e.preventDefault(); e.stopImmediatePropagation(); } } };
-    window.addEventListener('beforeunload', beforeUnload); document.addEventListener('click', click, true);
-    return () => { alive.current = false; window.removeEventListener('beforeunload', beforeUnload); document.removeEventListener('click', click, true); };
+    return () => { alive.current = false; };
     // Execution and target identity key this row for its lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useDraftNavigationGuard(!!draft);
   useEffect(() => { onInputState?.(targetId, !ready || !!draft); }, [ready, draft, targetId, onInputState]);
   function cancel() { if (store(null)) { setMessage(''); setTimeout(() => editButton.current?.focus(), 0); } }
   function initialForm(): Form {
@@ -349,8 +376,25 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     } catch { if (alive.current) setMessage('Could not refresh the result. Your input is retained.'); }
     finally { if (alive.current) setBusy(false); }
   }
+  const disabled = busy || !!draft?.pending || readOnly || locked || !ready;
+  // Retain recovery state by identity without rendering inactive forms.
+  const notice = pilot?.notice && saved?.result && !draft && !disabled && createPortal(
+    <button type="button" onClick={() => {
+      if (flight.current || currentDraft.current) return;
+      const correction = initialDraft();
+      correction.form.reason = 'Accidental set entry';
+      if (!store(correction)) return;
+      pilot.undo();
+      save(true);
+    }}>Logged <u>Undo</u></button>, pilot.notice);
+  if (!active && pilot?.recover && draft?.pending && !busy) {
+    return <button type="button" className={styles.recovery} disabled={locked} onClick={pilot.recover}>
+      Review unconfirmed save · {exercise?.name} · Set {number}
+    </button>;
+  }
+  if (!active || (retainedOnly && !draft)) return notice || null;
   const compact = (!skipped || !!saved || reopening || !!draft) && !historical && !readOnly && !!prescription && (activePanel || !saved);
-  const f = draft?.form ?? (compact ? initialForm() : undefined), disabled = busy || !!draft?.pending || readOnly || locked || !ready;
+  const f = draft?.form ?? (compact ? initialForm() : undefined);
   const historyLoad = firstSetLoad?.result?.measurement;
   const remembered = rememberedOptions?.result ?? preceding?.find(r => r.result)?.result;
   const last = previous?.reps && previous.measurement && f && prescription && exercise && !sessionAdded &&
@@ -385,22 +429,6 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     autoFocus={historical && field === 'reps'} onFocus={e => e.currentTarget.select()}
     className={control} aria-required={activePanel && field === 'reps' && !saved || undefined} aria-describedby={!pilot && activePanel && field === 'load' && suggestedLoad !== null ? hintId : undefined} aria-label={`Set ${number} ${label}`} inputMode={field === 'reps' ? 'numeric' : 'decimal'}
     value={f![field]} onChange={e => change(field, e.target.value)} /></label>;
-  // Retain recovery state by identity without rendering inactive forms.
-  const notice = pilot?.notice && saved?.result && !draft && !disabled && createPortal(
-    <button type="button" onClick={() => {
-      if (flight.current || currentDraft.current) return;
-      const correction = initialDraft();
-      correction.form.reason = 'Accidental set entry';
-      if (!store(correction)) return;
-      pilot.undo();
-      save(true);
-    }}>Logged <u>Undo</u></button>, pilot.notice);
-  if (!active && pilot?.recover && draft?.pending && !busy) {
-    return <button type="button" className={styles.recovery} disabled={locked} onClick={pilot.recover}>
-      Review unconfirmed save · {exercise?.name} · Set {number}
-    </button>;
-  }
-  if (!active || (retainedOnly && !draft)) return notice || null;
   const weightStep = pilot?.step ?? 1;
   const plateGuide = platesOpen && <PlateGuide weight={f?.load ?? ''} rack={rack}
     onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total)); setPlatesOpen(false); }} />;

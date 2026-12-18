@@ -314,12 +314,13 @@ describe('Exercise swap presentation', () => {
     expect(screen.queryByText('Exercise swap history')).not.toBeInTheDocument();
   });
 });
+import type { SetInputState } from './SetResultRow';
 function ActiveHarness({ value, read, readExecution }: {
   value: ExecutionRead; read: () => Promise<SavedSetResult[]>; readExecution?: () => Promise<ExecutionRead>;
 }) {
   const [execution, setExecution] = useState(value);
-  const [inputs, setInputs] = useState<Record<string, boolean>>({});
-  const input = useCallback((id: string, blocked: boolean) => setInputs(v => v[id] === blocked ? v : { ...v, [id]: blocked }), []);
+  const [inputs, setInputs] = useState<Record<string, SetInputState>>({});
+  const input = useCallback((id: string, state: SetInputState) => setInputs(v => v[id] === state ? v : { ...v, [id]: state }), []);
   return <ActiveWorkout refreshExecution={async () => {
     if (!readExecution) return execution;
     const latest = await readExecution(); setExecution(latest); return latest;
@@ -368,6 +369,7 @@ it.runIf(v6Logger)('keeps first-set tools accessible and recovers a lost receipt
   await screen.findByRole('button', { name: 'Retry save' });
   fireEvent.click(screen.getAllByRole('button', { name: / set 2, open$/ })[0]);
   expect(screen.getByRole('button', { name: /Review unconfirmed save/ })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Before finishing' })).toHaveTextContent('Set 1 · Save unconfirmed');
   view.unmount();
   render(<ActiveHarness value={value} read={read} />);
   fireEvent.click(await screen.findByRole('button', { name: /Review unconfirmed save/ }));
@@ -377,6 +379,7 @@ it.runIf(v6Logger)('keeps first-set tools accessible and recovers a lost receipt
   fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
   await screen.findByLabelText('Set 2 Actual reps');
   expect(requests).toEqual([requests[0], requests[0]]);
+  expect(screen.queryByRole('region', { name: 'Before finishing' })).toBeNull();
   expect(results).toHaveLength(1);
   expect(results[0].targetId).toBe(value.initial.positions[0].targets[0].id);
   expect(read).toHaveBeenCalledOnce();
@@ -726,7 +729,55 @@ it('integrates one active panel with finish controls across input-state updates'
   fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '8' } });
   expect(screen.getAllByRole('region', { name: 'Active set' })).toHaveLength(1);
   expect(screen.getAllByLabelText(/Actual reps/)).toHaveLength(1);
-  expect(screen.getByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' })).toBeDisabled();
+  const finish = screen.getByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' });
+  expect(finish).toBeDisabled();
+  expect(finish).toHaveAccessibleDescription(/Set 1 · Unsaved edits/);
+  if (pilotLogger) {
+    expect(screen.getByRole('button', { name: 'Finish' })).toHaveAccessibleDescription(/Set 1 · Unsaved edits/);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+    await waitFor(() => expect(finish).toBeEnabled());
+    expect(finish).not.toHaveAttribute('aria-describedby');
+  }
+});
+
+it('identifies unreadable input on an inactive set and reviews it without clearing or submitting it', async () => {
+  const value = openExecution();
+  const target = value.initial.positions[1].targets[1];
+  const key = `trainer2-result:${accountId}:${value.executionId}:${target.id}`;
+  sessionStorage.setItem(key, '{');
+  const fetch = vi.fn(async (url: string, init: RequestInit) =>
+    url.includes('/history') || init.method === 'POST' ? response({}, 503) : response(value));
+  vi.stubGlobal('fetch', fetch);
+  render(<Workout accountId={accountId} ownershipEpoch={0} executionId={value.executionId} />);
+  const review = await screen.findByRole('button', { name: /Set 2 · Entry unreadable.*Review set/ });
+  const finish = screen.getByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' });
+  expect(finish).toBeDisabled();
+  expect(finish).toHaveAccessibleDescription(/Set 2 · Entry unreadable/);
+  expect(screen.getByLabelText('Set 1 Actual reps')).toBeEnabled();
+  fireEvent.click(review);
+  expect(screen.getByLabelText('Set 2 Actual reps')).toBeDisabled();
+  expect(screen.getByText(/retained result request could not be read/)).toBeVisible();
+  expect(finish).toBeDisabled();
+  expect(sessionStorage.getItem(key)).toBe('{');
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('reviews each draft by target even when exercise titles and set numbers match', () => {
+  const value = activeFixture();
+  vi.stubGlobal('fetch', activeTransport([]));
+  render(<ActiveHarness value={value} read={async () => []} />);
+  const reps = () => screen.getByLabelText('Set 1 Actual reps');
+  fireEvent.change(reps(), { target: { value: '6' } });
+  fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(1) }).at(-1)!);
+  fireEvent.change(reps(), { target: { value: '9' } });
+  const actions = within(screen.getByRole('region', { name: 'Before finishing' })).getAllByRole('button');
+  expect(actions).toHaveLength(2);
+  expect(actions[0]).toHaveAccessibleName(/^Exercise 1 ·/);
+  expect(actions[1]).toHaveAccessibleName(/^Exercise 2 ·/);
+  fireEvent.click(actions[0]);
+  expect(reps()).toHaveValue('6');
+  fireEvent.click(actions[1]);
+  expect(reps()).toHaveValue('9');
 });
 
 import { recordRest, restRemaining, readRest } from './rest-state';

@@ -34,7 +34,7 @@ import { DiscardWorkout } from './DiscardWorkout';
 import { FinishWorkout } from './FinishWorkout';
 import { restKey } from './rest-state';
 import { ActiveWorkout } from './ActiveWorkout';
-import { SetResultRow, resultLabel } from './SetResultRow';
+import { SetResultRow, resultLabel, type SetInputState } from './SetResultRow';
 import { control } from './DraftEditor';
 import { TrainingOverview, PlannedWorkout } from './TrainingOverview';
 import { TrainingHomeLoading } from './TrainingHomeLoading';
@@ -83,8 +83,11 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
   const [swapLocked, setSwapLocked] = useState(false);
   const [finishedMessage, setFinishedMessage] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const [inputStates, setInputStates] = useState<Record<string, boolean>>({}), [finishLocked, setFinishLocked] = useState(false), [discardLocked, setDiscardLocked] = useState(false);
-  const onInputState = useCallback((targetId: string, blocked: boolean) => setInputStates(current => current[targetId] === blocked ? current : { ...current, [targetId]: blocked }), []);
+  const [inputStates, setInputStates] = useState<Record<string, SetInputState>>({});
+  const [finishLocked, setFinishLocked] = useState(false), [discardLocked, setDiscardLocked] = useState(false);
+  const onInputState = useCallback((targetId: string, state: SetInputState) => {
+    setInputStates(current => current[targetId] === state ? current : { ...current, [targetId]: state });
+  }, []);
   useEffect(() => {
     if (execution && execution.lifecycle !== 'Open') {
       try { localStorage.removeItem(restKey(accountId, execution.executionId)); } catch { /* Advisory storage only. */ }

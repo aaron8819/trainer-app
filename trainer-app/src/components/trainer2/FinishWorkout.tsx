@@ -10,6 +10,7 @@ import { control } from './DraftEditor';
 import { fetchWithRecovery } from './request-recovery';
 
 export const finishFormId = (executionId: string) => `trainer2-finish-form-${executionId}`;
+export const finishHelpId = (executionId: string) => `trainer2-finish-help-${executionId}`;
 
 export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, checkResults, onLock, onFinished }: {
   execution: ExecutionRead; ownershipEpoch: number; blocked: boolean;
@@ -117,6 +118,8 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
         <p>{unknown.length ? 'Finish anyway to skip the remaining sets, or keep working. No performed results will be added.' : 'Your resolved sets are saved. Finish to return to Home.'}</p>
         <button type="button" ref={confirmation} className={`${control} ${styles.primary}`} disabled={blocked || busy} onClick={confirm}>{unknown.length ? 'Finish anyway' : v6Shell ? 'Finish & review' : 'Finish & go home'}</button>
         <button type="button" className={control} disabled={busy} onClick={keepWorking}>Keep working</button></> :
-        <button type="submit" className="rounded-xl bg-black px-5 py-3 font-semibold text-white" disabled={blocked || !ready}>{pilotLogger ? 'Review workout' : 'Finish workout'}</button>)}
+        <button type="submit" className="rounded-xl bg-black px-5 py-3 font-semibold text-white"
+          aria-describedby={blocked ? finishHelpId(executionId) : undefined}
+          disabled={blocked || !ready}>{pilotLogger ? 'Review workout' : 'Finish workout'}</button>)}
   </form>;
 }

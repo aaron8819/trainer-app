@@ -18,7 +18,7 @@ import { AddExercise } from './AddExercise';
 import { AddSet } from './AddSet';
 import { ExerciseQueueDisclosure } from './ExerciseQueueDisclosure';
 import { executionPositions, originalPositions } from '@/lib/engine/trainer2/execution-targets';
-import { finishFormId } from './FinishWorkout';
+import { finishFormId, finishHelpId } from './FinishWorkout';
 import { currentAssignment, effectiveOccurrence } from '@/lib/engine/trainer2/exercise-swap';
 import { SwapExercise } from './SwapExercise';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,7 +26,7 @@ import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { assignedExerciseHistory, exerciseHistoryRead, type ExerciseHistoryRead } from '@/lib/trainer2-contracts/exercise-history';
 import type { SavedSetResult } from '@/lib/trainer2-contracts/set-results';
 import type { SetSkip } from '@/lib/trainer2-contracts/skip-set';
-import { SetResultRow } from './SetResultRow';
+import { SetResultRow, type SetInputState } from './SetResultRow';
 import { targetLabel } from './training-summary';
 import { displayPounds, loadLabel, pounds } from './pound-display';
 import { MuscleTags } from './MuscleTags';
@@ -61,11 +61,20 @@ function queueResultLabel(result: NonNullable<SavedSetResult['result']>) {
   return [load, reps, result.rir === null ? null : `${result.rir} RIR`].filter(Boolean).join(' · ');
 }
 
+const inputLabels = {
+  checking: 'Checking entries…',
+  unreadable: 'Entry unreadable',
+  draft: 'Unsaved edits',
+  saving: 'Saving…',
+  unconfirmed: 'Save unconfirmed',
+  conflict: 'Result changed',
+} satisfies Record<Exclude<SetInputState, false>, string>;
+
 export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState, inputStates, refresh, refreshExecution, onSwapLock }: {
   onSwapLock?: (locked: boolean) => void;
   execution: ExecutionRead; ownershipEpoch: number; locked: boolean;
-  inputStates: Record<string, boolean>;
-  onInputState: (id: string, blocked: boolean) => void;
+  inputStates: Record<string, SetInputState>;
+  onInputState: (id: string, state: SetInputState) => void;
   refreshExecution: () => Promise<ExecutionRead>;
   refresh: () => Promise<SavedSetResult[]>;
 }) {
@@ -390,6 +399,16 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       <WorkoutCoach onGoal={pilotLogger ? receiveGoal : undefined} rack={rack} increment={setup?.increment} key={[setupVersion, execution.executionId, active.positionId, currentAssignment(execution, active.positionId).version].join(':')}
         execution={execution} positionId={active.positionId}>{setTable}</WorkoutCoach> : setTable(null))}
   </div>;
+  const blockers = sets.flatMap(row => {
+    const state = inputStates[row.id] ?? 'checking';
+    return state ? [{ row, state }] : [];
+  });
+  const checking = blockers.some(item => item.state === 'checking');
+  const finishBlocked = locked || swapActive || blockers.length > 0;
+  const helpId = finishBlocked ? finishHelpId(execution.executionId) : undefined;
+  const finishHint = locked ? 'Check status' : additionActive ? 'Adding' : swapActive ? 'Swapping'
+    : checking ? inputLabels.checking : blockers.length > 1 ? `${blockers.length} sets`
+    : blockers.length ? inputLabels[blockers[0].state] : null;
   return <>
     {studioEnabled && <div className={styles.sessionBar}>
       <a href={trainingUrl(execution.initial.planId)} aria-label="Back to training"><StudioIcon name="back" />{execution.initial.occurrence.name}</a>
@@ -400,7 +419,8 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       updateTimers(next.clock, next.rest);
     }} />
       {pilotLogger ? <button type="submit" className={styles.finishLink} form={finishFormId(execution.executionId)}
-        disabled={locked || swapActive || sets.some(s => inputStates[s.id] !== false)}>Finish</button> :
+        disabled={finishBlocked} aria-describedby={helpId}>Finish
+        {finishHint && <small aria-hidden="true" className="block">{finishHint}</small>}</button> :
       <a className={styles.finishLink} href={'#' + finishFormId(execution.executionId)}>Finish</a>}
     </div>}
     {v6Logger ? <div className={styles.quickHelp}>
@@ -440,7 +460,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       <div className="flex items-start justify-between gap-3"><div><h3 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{(active ? exerciseTitle(active.position.exercise) : undefined) ?? (count + skippedCount === sets.length ? 'Ready to finish' : 'Choose your next set')}</h3>
       {active && !studioEnabled && <p className={styles.context}>{active.position.role ?? 'Exercise'} · Set {active.number} of {active.position.targets.length}</p>}</div></div>
       {!active && count + skippedCount === sets.length && <button type="submit" form={finishFormId(execution.executionId)}
-        disabled={locked || sets.some(s => inputStates[s.id] !== false)}
+        disabled={finishBlocked} aria-describedby={helpId}
         className="mt-3 min-h-11 rounded-xl bg-black px-5 py-3 font-semibold text-white disabled:opacity-40">Finish workout</button>}
       {active && <p className={styles.target}>{execution.additions?.some(a => a.content.target.id === active.id) ? 'Session target · ' : studioEnabled ? '' : 'Starting target · '}{targetLabel({ ...active.target, measurement: null })}{active.target.measurement && <> · {!('value' in active.target.measurement) ? 'Bodyweight' : `${'value' in active.target.measurement ? pounds(active.target.measurement.value, active.target.measurement.unit) : ''} lb prescribed`}</>} {pilotLogger && active.position.exercise.kind === 'catalogSnapshot' && !active.target.measurement &&
         <span> · {({ barbellTotal: 'lb total', perImplement: 'lb each', machineDisplayed: 'lb stack', machinePlatesPerArm: 'lb per arm',
@@ -569,5 +589,21 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       <AddExercise execution={execution} ownershipEpoch={ownershipEpoch} locked={locked || swapActive} refresh={refreshExecution}
         onLock={lockCallbacks.current['add:exercise']} onAdded={id => select(id, true)} />
     </section>
+    {finishBlocked && <section id={helpId} aria-label="Before finishing" className={styles.card}>
+      {locked ? <p>Check the finish or discard request below before continuing.</p>
+        : swapActive ? <p>{additionActive ? 'Resolve the pending addition before finishing.' : 'Resolve the exercise swap before finishing.'}</p>
+        : checking ? <p>Checking saved entries…</p>
+        : <>
+          <p className="font-semibold">Before finishing</p>
+          <ul>{blockers.map(({ row, state }) => <li key={row.id}>
+            <button type="button" className="w-full py-2 text-left" disabled={state === 'saving'}
+              onClick={() => select(row.id, true)}>
+              {blockers.length > 1 && `Exercise ${exercises.findIndex(e => e.row.positionId === row.positionId) + 1} · `}
+              {exerciseTitle(row.position.exercise)} · Set {row.number} · {inputLabels[state]}
+              {state !== 'saving' && <span className="ml-2 underline">Review set</span>}
+            </button>
+          </li>)}</ul>
+        </>}
+    </section>}
   </>;
 }

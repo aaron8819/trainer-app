@@ -79,6 +79,13 @@ execution read and existing conflict checks remain authoritative. Keep the
 tab open while recovering. Reload in the same tab is covered by the local
 test. Closing the tab or clearing storage can lose retained input.
 
+When set input blocks Finish, **Before finishing** lists the exercise, set
+number and reason. Multiple entries include their exercise order. **Review set**
+returns to the selected target without submitting or deleting input. A save
+in progress stays disabled until it settles. If a retained entry cannot be
+read, the workout stays blocked and the original browser entry is preserved.
+Untouched sets still use the existing partial finish confirmation.
+
 For qualification, interrupt a result after submission, switch sets, reload,
 retry and confirm one performed set. Also exercise corrections, Undo, a
 partial finish and a stale exercise assignment. Verify dialog return focus,

@@ -244,6 +244,9 @@ function activeFixture(source = occurrence) {
   workout.positions[1].exercise.name = workout.positions[0].exercise.name;
   workout.positions[1].role = 'Accessory';
   workout.positions[0].targets[1].rir = '0';
+  return executionFixture(workout);
+}
+function executionFixture(workout: typeof occurrence) {
   return { contentHash: 'a'.repeat(64), executionId: randomUUID(), lifecycle: 'Open', results: [], initial: { accountId, occurrence: workout,
     positions: workout.positions.map(p => ({ id: randomUUID(), sourcePositionId: p.id, targets: p.targets.map(t => ({ id: randomUUID(), sourceTargetId: t.id })) })) } } as unknown as ExecutionRead;
 }
@@ -314,12 +317,13 @@ describe('Exercise swap presentation', () => {
     expect(screen.queryByText('Exercise swap history')).not.toBeInTheDocument();
   });
 });
+import type { SetInputState } from './SetResultRow';
 function ActiveHarness({ value, read, readExecution }: {
   value: ExecutionRead; read: () => Promise<SavedSetResult[]>; readExecution?: () => Promise<ExecutionRead>;
 }) {
   const [execution, setExecution] = useState(value);
-  const [inputs, setInputs] = useState<Record<string, boolean>>({});
-  const input = useCallback((id: string, blocked: boolean) => setInputs(v => v[id] === blocked ? v : { ...v, [id]: blocked }), []);
+  const [inputs, setInputs] = useState<Record<string, SetInputState>>({});
+  const input = useCallback((id: string, state: SetInputState) => setInputs(v => v[id] === state ? v : { ...v, [id]: state }), []);
   return <ActiveWorkout refreshExecution={async () => {
     if (!readExecution) return execution;
     const latest = await readExecution(); setExecution(latest); return latest;
@@ -368,6 +372,7 @@ it.runIf(v6Logger)('keeps first-set tools accessible and recovers a lost receipt
   await screen.findByRole('button', { name: 'Retry save' });
   fireEvent.click(screen.getAllByRole('button', { name: / set 2, open$/ })[0]);
   expect(screen.getByRole('button', { name: /Review unconfirmed save/ })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Before finishing' })).toHaveTextContent('Set 1 · Save unconfirmed');
   view.unmount();
   render(<ActiveHarness value={value} read={read} />);
   fireEvent.click(await screen.findByRole('button', { name: /Review unconfirmed save/ }));
@@ -377,6 +382,7 @@ it.runIf(v6Logger)('keeps first-set tools accessible and recovers a lost receipt
   fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
   await screen.findByLabelText('Set 2 Actual reps');
   expect(requests).toEqual([requests[0], requests[0]]);
+  expect(screen.queryByRole('region', { name: 'Before finishing' })).toBeNull();
   expect(results).toHaveLength(1);
   expect(results[0].targetId).toBe(value.initial.positions[0].targets[0].id);
   expect(read).toHaveBeenCalledOnce();
@@ -451,6 +457,49 @@ function unrecordedSet(number: number) {
 const recordedFirstSet = pilotLogger ? / set 1, logged$/ : /, set 1, recorded/;
 
 describe('Single active set and queue', () => {
+  it.runIf(studioEnabled).each(['retained', 'missing', 'malformed'])(
+    'starts history only for the resolved exercise on resume (%s)', async selection => {
+      const value = activeFixture();
+      const [first, second] = value.initial.positions;
+      const retained = selection === 'retained' ? second.targets[1].id : randomUUID();
+      sessionStorage.setItem(`trainer2-active-set:${accountId}:${value.executionId}`,
+        selection === 'malformed' ? '{' : JSON.stringify(retained));
+      const requests: URL[] = [];
+      vi.stubGlobal('fetch', async (url: string) => {
+        requests.push(new URL(url, 'https://fixture.test'));
+        return response({}, 503);
+      });
+      render(<ActiveHarness value={value} read={async () => []} />);
+      await screen.findByLabelText(selection === 'retained' ? 'Set 2 Actual reps' : 'Set 1 Actual reps');
+      expect(requests.map(url => url.searchParams.get('view')).sort()).toEqual(['assigned', 'coach']);
+      for (const url of requests) {
+        expect(url.searchParams.get('positionId')).toBe(selection === 'retained' ? second.id : first.id);
+      }
+    });
+
+  it('guards navigation once across multiple drafts, including an inactive draft', () => {
+    const value = activeFixture();
+    vi.stubGlobal('fetch', activeTransport([]));
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const listeners = vi.spyOn(window, 'addEventListener');
+    const guards = () => listeners.mock.calls.filter(([type]) => type === 'beforeunload');
+    try {
+      const view = render(<><a href="#leave">Leave</a><ActiveHarness value={value} read={async () => []} /></>);
+      expect(guards()).toHaveLength(0);
+      fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
+      fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(2) })[0]);
+      expect(fireEvent.click(screen.getByText('Leave'))).toBe(false);
+      fireEvent.change(screen.getByLabelText('Set 2 Actual reps'), { target: { value: '9' } });
+      expect(fireEvent.click(screen.getByText('Leave'))).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(guards()).toHaveLength(1);
+      const unload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      expect(unload()).toBe(false);
+      view.unmount();
+      expect(unload()).toBe(true);
+    } finally { listeners.mockRestore(); }
+  });
   it.each([false, true])('finishes the current exercise before returning to earlier work (first set explicitly skipped: %s)', async (explicitSkip) => {
     const value = activeFixture(), results: SavedSetResult[] = [];
     if (explicitSkip) value.skips = [{ executionId: value.executionId, targetId: value.initial.positions[0].targets[0].id, actionId: randomUUID(), skippedAt: new Date().toISOString() }];
@@ -649,8 +698,8 @@ describe('Single active set and queue', () => {
 
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '@/lib/trainer2-contracts/canonical-json';
-function openExecution(source = occurrence) {
-  const value = { ...activeFixture(source), finish: null }, document = createHypertrophyPlan();
+function openExecution(source = occurrence, fixture = activeFixture(source)) {
+  const value = { ...fixture, finish: null }, document = createHypertrophyPlan();
   const digest = (v: unknown) => createHash('sha256').update(canonicalJson(v)).digest('hex');
   const instructions = { version: 1, restrictions: [], exceptions: [] };
   value.initial = { ...value.initial, schemaVersion: 1, kind: 'START', provenance: 'VERIFIED_START', policyVersion: 'trainer2-start-v1',
@@ -683,6 +732,147 @@ it.runIf(v6Shell)('keeps Resume bound to the open execution while previewing a d
 });
 
 import { unrecordedTargets } from '@/lib/trainer2-contracts/workout-finish';
+import { Profiler, type ReactNode } from 'react';
+
+it.runIf(v6Logger && process.env.TRAINER_BASELINE === '1')('measures the synthetic workout journey', async () => {
+  mockDialogs();
+  const plan = createHypertrophyPlan();
+  const first = plan.occurrences[0];
+  const value = openExecution(first, executionFixture(first));
+  const { executionId } = value;
+  const previous = { executionId: randomUUID(), workoutName: 'Previous Lower A', deload: false,
+    finishedAt: '2026-10-01T12:00:00.000Z', sets: [{ number: 1, result: {
+      measurement: null, reps: { value: 12, basis: 'total' }, rir: '2',
+    } }] };
+  const path = '/api/trainer2/executions/' + executionId;
+  const results: SavedSetResult[] = [];
+  const record = activeTransport(results);
+  let started = false;
+  let saved: ExecutionRead = value;
+  const requests: { route: string; body: Response; signal?: AbortSignal | null }[] = [];
+  const assign = vi.fn();
+  vi.stubGlobal('location', { ...window.location, assign });
+
+  function serve(url: string, init: RequestInit) {
+    if (url === '/api/trainer2/plans/' + planId + '/next') {
+      return response({ ...next, occurrence: first, execution: started ? saved : null,
+        occurrences: plan.occurrences.map(o => ({ occurrenceId: o.id, name: o.name,
+          stageName: 'Week 1', status: 'Pending', skip: null })) });
+    }
+    if (url === path) return response(saved);
+    if (url.startsWith(path + '/history?')) {
+      const params = new URL(url, 'https://fixture.test').searchParams;
+      const positionId = params.get('positionId')!;
+      if (params.get('view') === 'coach') {
+        return response({ executionId, assignment: currentAssignment(saved, positionId), deload: false, exposures: [] });
+      }
+      return response({ executionId, positionId, assignment: currentAssignment(saved, positionId),
+        limited: false, nextCursor: null,
+        sessions: positionId === value.initial.positions.at(-1)?.id ? [previous] : [] });
+    }
+    const command = JSON.parse(String(init.body));
+    const { actionId, commandType } = command;
+    const accepted = (result: unknown) => response({ replayed: false, outcomeCursor: '3', outcome: {
+      status: 'Accepted', actionId, commandType, acceptedSequence: '3', result,
+    } });
+    if (url === '/api/trainer2/executions/start') {
+      started = true;
+      return accepted({ executionId, planId, revisionId, occurrenceId: first.id, contentHash: value.contentHash });
+    }
+    if (url === '/api/trainer2/executions/results') {
+      const reply = record(url, init);
+      saved = { ...value, results: [...results] };
+      return reply;
+    }
+    if (url === '/api/trainer2/executions/finish') {
+      saved = { ...saved, lifecycle: 'Finished', finish: {
+        actionId, finishedAt: new Date().toISOString(), expected: command.expected,
+        unknownTargetIds: unrecordedTargets(saved).map(t => t.targetId).sort(), planCompleted: false,
+      } };
+      return accepted({ executionId, planId, occurrenceId: first.id, planCompleted: false });
+    }
+    throw new Error('Unexpected request ' + url);
+  }
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const reply: Response = serve(url, init);
+    const route = url.startsWith(path + '/') ? new URL(url, 'https://fixture.test').searchParams.get('view')!
+      : url === path ? 'execution' : url.split('/').pop()!;
+    requests.push({ route, body: reply.clone(), signal: init.signal });
+    return reply;
+  });
+
+  let commits = 0;
+  const mount = (child: ReactNode) => render(<Profiler id="Workout" onRender={() => commits++}>{child}</Profiler>);
+  const measurements: { step: string; ms: number; commits: number; requests: number; aborted: number; bytes: number }[] = [];
+  async function measure(step: string, expected: string[], run: () => Promise<void>) {
+    const before = commits;
+    const start = performance.now();
+    await run();
+    const ms = Math.round(performance.now() - start);
+    const calls = requests.splice(0);
+    // Allow removal of the superseded history pair on resume.
+    const routes = calls.map(c => c.route);
+    if (step === 'Resume' && routes.length > expected.length) {
+      expect(routes, step).toEqual([...expected, 'coach', 'assigned']);
+      expect(calls.slice(2, 4).every(c => c.signal?.aborted)).toBe(true);
+    } else {
+      expect(routes, step).toEqual(expected);
+    }
+    const sizes = await Promise.all(calls.map(async c => (await c.body.arrayBuffer()).byteLength));
+    measurements.push({ step, ms, commits: commits - before, requests: calls.length,
+      aborted: calls.filter(c => c.signal?.aborted).length, bytes: sizes.reduce((sum, n) => sum + n, 0) });
+  }
+  const home = <Workout accountId={accountId} ownershipEpoch={0} planId={planId} document={plan} />;
+  const logger = <Workout accountId={accountId} ownershipEpoch={0} executionId={executionId} />;
+  const button = (name: string) => screen.getByRole('button', { name });
+  await measure('Today', ['next'], async () => {
+    mount(home);
+    await waitFor(() => expect(button('Start workout')).toBeEnabled());
+  });
+  await measure('Start', ['start', 'execution', 'coach', 'assigned'], async () => {
+    fireEvent.click(button('Start workout'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/trainer2/dev/executions/' + executionId));
+    cleanup();
+    mount(logger);
+    await screen.findByLabelText('Set 1 Actual reps');
+    await screen.findByRole('button', { name: /^No match/ });
+  });
+  await measure('Log', ['results', 'execution'], async () => {
+    fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '8' } });
+    fireEvent.click(button('Log set'));
+    await screen.findByLabelText('Set 2 Actual reps');
+    expect(results).toHaveLength(1);
+    expect(results[0].result?.reps?.value).toBe(8);
+  });
+  await measure('Switch', ['coach', 'assigned'], async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(1) }).at(-1)!);
+    await screen.findByLabelText('Set 1 Actual reps');
+    await screen.findByText(/Results for Previous Lower A/);
+  });
+  await measure('History', [], async () => {
+    fireEvent.click(button('History'));
+    const history = within(await screen.findByRole('dialog', { name: 'Exercise history' }));
+    expect(history.getByText('12')).toBeVisible();
+    fireEvent.click(history.getByText('Close history'));
+  });
+  cleanup();
+  await measure('Resume', ['next', 'execution', 'coach', 'assigned'], async () => {
+    mount(home);
+    expect(await screen.findByRole('link', { name: 'Resume workout' }))
+      .toHaveAttribute('href', '/trainer2/dev/executions/' + executionId);
+    cleanup();
+    mount(logger);
+    await screen.findByLabelText('Set 1 Actual reps');
+    expect(screen.getAllByRole('button', { name: unrecordedSet(1) }).at(-1)).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByText(/Results for Previous Lower A/);
+  });
+  await measure('Finish', ['finish', 'execution'], async () => {
+    fireEvent.click(button('Review workout'));
+    fireEvent.click(await screen.findByText('Finish anyway'));
+    await screen.findByLabelText('Session review');
+  });
+  console.table(measurements);
+}, 30000);
 
 it.runIf(v6Shell)('shows the recap only after a confirmed finish read and retries the same request', async () => {
   mockDialogs();
@@ -726,7 +916,55 @@ it('integrates one active panel with finish controls across input-state updates'
   fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '8' } });
   expect(screen.getAllByRole('region', { name: 'Active set' })).toHaveLength(1);
   expect(screen.getAllByLabelText(/Actual reps/)).toHaveLength(1);
-  expect(screen.getByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' })).toBeDisabled();
+  const finish = screen.getByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' });
+  expect(finish).toBeDisabled();
+  expect(finish).toHaveAccessibleDescription(/Set 1 · Unsaved edits/);
+  if (pilotLogger) {
+    expect(screen.getByRole('button', { name: 'Finish' })).toHaveAccessibleDescription(/Set 1 · Unsaved edits/);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+    await waitFor(() => expect(finish).toBeEnabled());
+    expect(finish).not.toHaveAttribute('aria-describedby');
+  }
+});
+
+it('identifies unreadable input on an inactive set and reviews it without clearing or submitting it', async () => {
+  const value = openExecution();
+  const target = value.initial.positions[1].targets[1];
+  const key = `trainer2-result:${accountId}:${value.executionId}:${target.id}`;
+  sessionStorage.setItem(key, '{');
+  const fetch = vi.fn(async (url: string, init: RequestInit) =>
+    url.includes('/history') || init.method === 'POST' ? response({}, 503) : response(value));
+  vi.stubGlobal('fetch', fetch);
+  render(<Workout accountId={accountId} ownershipEpoch={0} executionId={value.executionId} />);
+  const review = await screen.findByRole('button', { name: /Set 2 · Entry unreadable.*Review set/ });
+  const finish = screen.getByRole('button', { name: pilotLogger ? 'Review workout' : 'Finish workout' });
+  expect(finish).toBeDisabled();
+  expect(finish).toHaveAccessibleDescription(/Set 2 · Entry unreadable/);
+  expect(screen.getByLabelText('Set 1 Actual reps')).toBeEnabled();
+  fireEvent.click(review);
+  expect(screen.getByLabelText('Set 2 Actual reps')).toBeDisabled();
+  expect(screen.getByText(/retained result request could not be read/)).toBeVisible();
+  expect(finish).toBeDisabled();
+  expect(sessionStorage.getItem(key)).toBe('{');
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('reviews each draft by target even when exercise titles and set numbers match', () => {
+  const value = activeFixture();
+  vi.stubGlobal('fetch', activeTransport([]));
+  render(<ActiveHarness value={value} read={async () => []} />);
+  const reps = () => screen.getByLabelText('Set 1 Actual reps');
+  fireEvent.change(reps(), { target: { value: '6' } });
+  fireEvent.click(screen.getAllByRole('button', { name: unrecordedSet(1) }).at(-1)!);
+  fireEvent.change(reps(), { target: { value: '9' } });
+  const actions = within(screen.getByRole('region', { name: 'Before finishing' })).getAllByRole('button');
+  expect(actions).toHaveLength(2);
+  expect(actions[0]).toHaveAccessibleName(/^Exercise 1 ·/);
+  expect(actions[1]).toHaveAccessibleName(/^Exercise 2 ·/);
+  fireEvent.click(actions[0]);
+  expect(reps()).toHaveValue('6');
+  fireEvent.click(actions[1]);
+  expect(reps()).toHaveValue('9');
 });
 
 import { recordRest, restRemaining, readRest } from './rest-state';
@@ -749,6 +987,48 @@ it('starts full rest at confirmation and preserves the deadline through retries,
 });
 
 import { RestBar } from './RestBar';
+import { WorkoutClock, runningClock } from './WorkoutClock';
+
+it('stops ticking while paused and resumes with excluded time removed', () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const props = { started: new Date(now - 10000).toISOString(), onToggle: vi.fn() };
+    const view = render(<WorkoutClock {...props} clock={runningClock} />);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText('0:11')).toBeVisible();
+    view.rerender(<WorkoutClock {...props} clock={{ pausedAt: now + 1000, excluded: 0 }} />);
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => vi.advanceTimersByTime(5000));
+    view.rerender(<WorkoutClock {...props} clock={{ pausedAt: null, excluded: 5000 }} />);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText('0:12')).toBeVisible();
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
+
+it('keeps storage sync while idle and stops ticking at the rest deadline', () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const rest = { version: 1 as const, recordedAt: now, event: 'a', seen: ['a'], duration: 1250, deadline: now + 1250 };
+    const props = { storageKey: 'timer-test', onChange: vi.fn() };
+    const view = render(<RestBar {...props} state={null} />);
+    expect(vi.getTimerCount()).toBe(0);
+    window.dispatchEvent(new StorageEvent('storage', { key: props.storageKey, newValue: JSON.stringify(rest) }));
+    expect(props.onChange).toHaveBeenCalledWith(rest);
+    view.rerender(<RestBar {...props} state={rest} />);
+    expect(screen.getByRole('timer')).toHaveTextContent('0:02');
+    act(() => vi.advanceTimersByTime(1250));
+    expect(screen.queryByRole('timer')).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    view.rerender(<RestBar {...props} state={{ ...rest, deadline: Date.now() + 1000 }} />);
+    expect(screen.getByRole('timer')).toHaveTextContent('0:01');
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
 import { MuscleTags } from './MuscleTags';
 it('exposes timer adjustments without disclosure and clamps below zero without changing event identity', async () => {
   const now = Date.now();

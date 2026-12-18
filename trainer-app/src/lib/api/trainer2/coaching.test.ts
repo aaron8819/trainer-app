@@ -10,7 +10,12 @@ import { canonicalJson, integrityHash } from './integrity';
 import { readCoachingEvidence } from './coaching';
 
 const read = vi.hoisted(() => vi.fn());
-vi.mock('./execution', () => ({ readExecution: read }));
+vi.mock('./execution', () => ({
+  readExecution: read,
+  async *readHistoryExecutions(tx: unknown, principal: unknown, ids: string[]) {
+    for (const id of ids) yield await read(tx, principal, id);
+  },
+}));
 
 async function fixture(gap = false) {
   const doc = createHypertrophyPlan();

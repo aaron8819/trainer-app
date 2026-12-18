@@ -4,7 +4,7 @@ import { sameLoggingExercise } from '../../engine/trainer2/logging-prefill';
 import { savedDraftDocument } from '../../trainer2-contracts/draft';
 import type { CoachingEvidence } from '../../trainer2-contracts/coaching';
 import { canonicalJson, integrityHash } from './integrity';
-import { readExecution } from './execution';
+import { readExecution, readHistoryExecutions } from './execution';
 import type { ServerPrincipal } from './principal';
 
 export async function readCoachingEvidence(tx: Prisma.TransactionClient, principal: ServerPrincipal,
@@ -41,10 +41,13 @@ export async function readCoachingEvidence(tx: Prisma.TransactionClient, princip
       occurrenceId: { in: previous.map(o => o.id) } },
     select: { id: true, occurrenceId: true },
   });
+  const ids: string[] = [];
   for (const day of previous) {
     const row = rows.find(r => r.occurrenceId === day.id);
     if (!row || deload(day.stageId) !== false) break;
-    const prior = await readExecution(tx, principal, row.id);
+    ids.push(row.id);
+  }
+  for await (const prior of readHistoryExecutions(tx, principal, ids)) {
     if (!prior?.finish || prior.lifecycle !== 'Finished' || prior.initial.sourceContentHash !== sourceContentHash ||
         Date.parse(prior.finish.finishedAt) > Date.parse(current.initial.startedAt)) break;
     const match: typeof position | undefined = effectiveOccurrence(prior).positions.find(p => 'sourceKey' in p && p.sourceKey === position.sourceKey);

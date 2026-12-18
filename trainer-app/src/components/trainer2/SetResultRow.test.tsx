@@ -360,6 +360,20 @@ describe('Historical corrections', () => {
   });
 });
 import { createHypertrophyPlan } from '@/lib/engine/trainer2/plan-builder';
+it('keeps the storage warning visible after a failed edit and clears it on a successful edit', () => {
+  const position = createHypertrophyPlan().occurrences[0].positions[0];
+  render(<SetResultRow {...props} prescription={position.targets[0]} exercise={position.exercise} refresh={vi.fn()} />);
+  const reps = screen.getByLabelText('Set 1 Actual reps');
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('quota'); });
+  try {
+    fireEvent.change(reps, { target: { value: '7' } });
+    expect(screen.getByText(/Browser storage is unavailable/)).toBeVisible();
+    expect(reps).toHaveValue('');
+    fireEvent.change(reps, { target: { value: '8' } });
+    expect(screen.queryByText(/Browser storage is unavailable/)).toBeNull();
+    expect(reps).toHaveValue('8');
+  } finally { write.mockRestore(); }
+});
 it('keeps compact catalog suggestions unrecorded and uses pounds without a picker', async () => {
   const position = createHypertrophyPlan().occurrences[0].positions[0];
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch); const blocked = vi.fn();
@@ -373,7 +387,7 @@ it('keeps compact catalog suggestions unrecorded and uses pounds without a picke
   expect(blocked).toHaveBeenLastCalledWith(props.targetId, false);
   fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '0' } });
   expect(screen.getByRole('button', { name: 'Record set' })).toBeEnabled();
-  expect(blocked).toHaveBeenLastCalledWith(props.targetId, true);
+  expect(blocked).toHaveBeenLastCalledWith(props.targetId, 'draft');
   expect(JSON.parse(sessionStorage.getItem(`trainer2-result:${props.accountId}:${props.executionId}:${props.targetId}`)!).form.reps).toBe('0');
 });
 it('uses compact load steps while allowing exact decimal entry', async () => {

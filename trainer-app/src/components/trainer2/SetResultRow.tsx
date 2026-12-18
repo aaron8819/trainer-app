@@ -23,7 +23,37 @@ const control = `${baseControl} min-h-11 min-w-0 focus-visible:outline-2 focus-v
 const fieldControl = styles.numeric;
 const stepControl = styles.step;
 const fieldLabel = styles.fieldLabel;
-const checkedNavigation = new WeakSet<Event>();
+
+// Active, hidden and historical editors share one guard until the last draft clears.
+let guardedDrafts = 0;
+function beforeUnload(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = '';
+}
+function confirmNavigation(event: MouseEvent) {
+  if (!(event.target instanceof Element) || !event.target.closest('a[href]')) return;
+  if (!window.confirm('Leave this workout? Your unsaved result input is retained in this tab.')) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}
+function useDraftNavigationGuard(hasDraft: boolean) {
+  useEffect(() => {
+    if (!hasDraft) return;
+    guardedDrafts++;
+    if (guardedDrafts === 1) {
+      window.addEventListener('beforeunload', beforeUnload);
+      document.addEventListener('click', confirmNavigation, true);
+    }
+    return () => {
+      guardedDrafts--;
+      if (!guardedDrafts) {
+        window.removeEventListener('beforeunload', beforeUnload);
+        document.removeEventListener('click', confirmNavigation, true);
+      }
+    };
+  }, [hasDraft]);
+}
 
 const formSchema = z.object({ reps: z.string(), basis: z.enum(['total', 'perSide', 'alternating']),
   load: z.string(), kind: z.enum(['unspecified', 'bodyweight', 'externalLoad', 'addedLoad', 'assistance']),
@@ -32,6 +62,14 @@ const formSchema = z.object({ reps: z.string(), basis: z.enum(['total', 'perSide
 type Form = z.infer<typeof formSchema>;
 const draftSchema = z.object({ assignment: assignmentBinding.optional(), form: formSchema, base: savedSetResult.nullable(), pending: z.union([resultMutationCommand, skipSetCommand]).nullable(), skipActionId: z.string().uuid().optional(), conflict: z.boolean(), carriedMeasurement: performedResult.shape.measurement.optional() }).strict();
 type Draft = z.infer<typeof draftSchema>;
+// Only false releases the finish/discard guard. Unmounted or restoring rows stay blocked.
+export type SetInputState = false | 'checking' | 'unreadable' | 'draft' | 'saving' | 'unconfirmed' | 'conflict';
+
+function draftState(draft: Draft | null): SetInputState {
+  if (!draft) return false;
+  if (draft.pending) return 'unconfirmed';
+  return draft.conflict ? 'conflict' : 'draft';
+}
 function formFor(r?: PerformedResult | null): Form {
   const m = r?.measurement ?? r?.loggingOptions;
   return { reps: r?.reps?.value.toString() ?? '', basis: r?.reps?.basis ?? 'total',
@@ -80,7 +118,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
   prescription?: DraftDocument['occurrences'][number]['positions'][number]['targets'][number];
   exercise?: DraftDocument['occurrences'][number]['positions'][number]['exercise'];
   accountId: string; ownershipEpoch: number; executionId: string; targetId: string; number: number;
-  retainedOnly?: boolean; historical?: boolean; history?: SavedSetResult[]; finishVersion?: number; readOnly?: boolean; locked?: boolean; onInputState?: (targetId: string, blocked: boolean) => void;
+  retainedOnly?: boolean; historical?: boolean; history?: SavedSetResult[]; finishVersion?: number; readOnly?: boolean; locked?: boolean; onInputState?: (targetId: string, state: SetInputState) => void;
   saved?: SavedSetResult; refresh: () => Promise<SavedSetResult[]>;
 }) {
   const [platesOpen, setPlatesOpen] = useState(false);
@@ -89,7 +127,9 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
   const [undone, setUndone] = useState<{ actionId: string; result: PerformedResult }>();
   const suggestion = pilot && !saved?.result && saved?.actionId === undone?.actionId ? undone?.result : undefined;
   const [clearing, setClearing] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null), [ready, setReady] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [recovery, setRecovery] = useState<'checking' | 'ready' | 'unreadable'>('checking');
+  const ready = recovery === 'ready';
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   const [reviewed, setReviewed] = useState<{ latest: SavedSetResult | null } | null>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -138,7 +178,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
   function store(next: Draft | null) {
     try { if (next) sessionStorage.setItem(key, canonicalJson(next)); else sessionStorage.removeItem(key); }
     catch { setMessage('Browser storage is unavailable. Keep this page open; saving is disabled until storage works.'); return false; }
-    currentDraft.current = next; setDraft(next); onInputState?.(targetId, !!next); return true;
+    currentDraft.current = next; setDraft(next); onInputState?.(targetId, draftState(next)); return true;
   }
   useEffect(() => {
     alive.current = true;
@@ -160,17 +200,19 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
       if (currentDraft.current && assignment && (currentDraft.current.assignment ? canonicalJson(currentDraft.current.assignment) !== canonicalJson(assignment) : assignment.version !== 0)) {
         store({ ...currentDraft.current, conflict: true }); setMessage('Exercise changed on another device—review before logging. Your input is retained.');
       }
-      setReady(true);
-    } catch { setMessage('The retained result request could not be read. Keep this page open and recover browser storage before saving.'); }
-    const beforeUnload = (e: BeforeUnloadEvent) => { if (currentDraft.current) { e.preventDefault(); e.returnValue = ''; } };
-    const click = (e: MouseEvent) => { if (currentDraft.current && !checkedNavigation.has(e) && (e.target as Element)?.closest?.('a[href]')) {
-      checkedNavigation.add(e); if (!window.confirm('Leave this workout? Your unsaved result input is retained in this tab.')) { e.preventDefault(); e.stopImmediatePropagation(); } } };
-    window.addEventListener('beforeunload', beforeUnload); document.addEventListener('click', click, true);
-    return () => { alive.current = false; window.removeEventListener('beforeunload', beforeUnload); document.removeEventListener('click', click, true); };
+      setRecovery('ready');
+    } catch {
+      setRecovery('unreadable');
+      setMessage('The retained result request could not be read. Keep this page open and recover browser storage before saving.');
+    }
+    return () => { alive.current = false; };
     // Execution and target identity key this row for its lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { onInputState?.(targetId, !ready || !!draft); }, [ready, draft, targetId, onInputState]);
+  useDraftNavigationGuard(!!draft);
+  const inputState = recovery !== 'ready' ? recovery
+    : busy && draft?.pending ? 'saving' : draftState(draft);
+  useEffect(() => { onInputState?.(targetId, inputState); }, [inputState, targetId, onInputState]);
   function cancel() { if (store(null)) { setMessage(''); setTimeout(() => editButton.current?.focus(), 0); } }
   function initialForm(): Form {
     if (suggestion) return formFor(suggestion);
@@ -236,13 +278,13 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
         ? prescription?.measurement ?? undefined : undefined);
     return { ...(assignment ? { assignment } : {}), form, ...(skipped ? { skipActionId: skipped.actionId } : {}), base: saved ?? null, pending: null, conflict: false, ...(carriedMeasurement ? { carriedMeasurement } : {}) };
   }
-  function begin() { store(initialDraft()); setMessage(''); }
+  function begin() { if (store(initialDraft())) setMessage(''); }
   function change(field: keyof Form, value: string) {
     const d = currentDraft.current ?? initialDraft(); if (d.pending || busy || readOnly || locked || !ready) return;
     const changingSuggestedSetup = exercise?.kind === 'authoredDescription' && suggestedLoad !== null &&
       d.form.load === suggestedLoad && d.form[field] !== value &&
       (field === 'kind' || field === 'convention' || field === 'zeroMeaning' || field === 'basis');
-    store({ ...d, form: { ...d.form, ...(changingSuggestedSetup ? { load: '' } : {}), [field]: value } }); setMessage('');
+    if (store({ ...d, form: { ...d.form, ...(changingSuggestedSetup ? { load: '' } : {}), [field]: value } })) setMessage('');
   }
   async function submitSkip(command: SkipSetCommand) {
     if (flight.current || !currentDraft.current || !refreshExecution) return;
@@ -349,8 +391,25 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     } catch { if (alive.current) setMessage('Could not refresh the result. Your input is retained.'); }
     finally { if (alive.current) setBusy(false); }
   }
+  const disabled = busy || !!draft?.pending || readOnly || locked || !ready;
+  // Retain recovery state by identity without rendering inactive forms.
+  const notice = pilot?.notice && saved?.result && !draft && !disabled && createPortal(
+    <button type="button" onClick={() => {
+      if (flight.current || currentDraft.current) return;
+      const correction = initialDraft();
+      correction.form.reason = 'Accidental set entry';
+      if (!store(correction)) return;
+      pilot.undo();
+      save(true);
+    }}>Logged <u>Undo</u></button>, pilot.notice);
+  if (!active && pilot?.recover && draft?.pending && !busy) {
+    return <button type="button" className={styles.recovery} disabled={locked} onClick={pilot.recover}>
+      Review unconfirmed save · {exercise?.name} · Set {number}
+    </button>;
+  }
+  if (!active || (retainedOnly && !draft)) return notice || null;
   const compact = (!skipped || !!saved || reopening || !!draft) && !historical && !readOnly && !!prescription && (activePanel || !saved);
-  const f = draft?.form ?? (compact ? initialForm() : undefined), disabled = busy || !!draft?.pending || readOnly || locked || !ready;
+  const f = draft?.form ?? (compact ? initialForm() : undefined);
   const historyLoad = firstSetLoad?.result?.measurement;
   const remembered = rememberedOptions?.result ?? preceding?.find(r => r.result)?.result;
   const last = previous?.reps && previous.measurement && f && prescription && exercise && !sessionAdded &&
@@ -385,22 +444,6 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     autoFocus={historical && field === 'reps'} onFocus={e => e.currentTarget.select()}
     className={control} aria-required={activePanel && field === 'reps' && !saved || undefined} aria-describedby={!pilot && activePanel && field === 'load' && suggestedLoad !== null ? hintId : undefined} aria-label={`Set ${number} ${label}`} inputMode={field === 'reps' ? 'numeric' : 'decimal'}
     value={f![field]} onChange={e => change(field, e.target.value)} /></label>;
-  // Retain recovery state by identity without rendering inactive forms.
-  const notice = pilot?.notice && saved?.result && !draft && !disabled && createPortal(
-    <button type="button" onClick={() => {
-      if (flight.current || currentDraft.current) return;
-      const correction = initialDraft();
-      correction.form.reason = 'Accidental set entry';
-      if (!store(correction)) return;
-      pilot.undo();
-      save(true);
-    }}>Logged <u>Undo</u></button>, pilot.notice);
-  if (!active && pilot?.recover && draft?.pending && !busy) {
-    return <button type="button" className={styles.recovery} disabled={locked} onClick={pilot.recover}>
-      Review unconfirmed save · {exercise?.name} · Set {number}
-    </button>;
-  }
-  if (!active || (retainedOnly && !draft)) return notice || null;
   const weightStep = pilot?.step ?? 1;
   const plateGuide = platesOpen && <PlateGuide weight={f?.load ?? ''} rack={rack}
     onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total)); setPlatesOpen(false); }} />;

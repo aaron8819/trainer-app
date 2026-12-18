@@ -101,3 +101,9 @@ html {
     transform: scale(1);
   }
 }
+
+html[data-studio-dark], html[data-studio-dark] body {
+  color-scheme: dark;
+  background: #14201b;
+  color: #eaf3e9;
+}

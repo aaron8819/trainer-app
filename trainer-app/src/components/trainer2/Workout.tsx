@@ -6,7 +6,7 @@ import { fitSession } from '@/lib/engine/trainer2/session-fit';
 import { StudioIron } from './StudioIron';
 import { studioEnabled, v6Shell } from './studio';
 import { OpeningLoads, SessionReflection } from './StudioPreferences';
-import { OpeningReference } from './OpeningReference';
+import { OpeningReference, PreviousWorkoutProvider } from './OpeningReference';
 import { SessionReview } from './SessionReview';
 import { PendingExerciseAmendment } from './PendingExerciseAmendment';
 import { exerciseTitle } from './exercise-title';
@@ -181,7 +181,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
   const effectiveDocument = document && next?.effectiveOccurrences ? { ...document, occurrences: next.effectiveOccurrences } : document;
   const selectedWorkout = effectiveDocument?.occurrences.find(o => o.id === selectedId) ?? (next?.occurrence?.id === selectedId ? next.occurrence : null);
   if (document && !next && !executionId && !pending) return <TrainingHomeLoading
-    name={document.name} program={program} error={failed ? message : undefined}
+    name={document.name} today={!studioView} program={program} error={failed ? message : undefined}
     onRetry={() => void load()} />;
   return <div className="space-y-4">{next && !executionId && <PendingExerciseAmendment key={`amendment:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch} onLock={setAmendmentLocked} refresh={async () => { const result = await load(); if (!result || !("occurrences" in result)) throw new Error("Read failed"); return result; }} />}{finishedMessage && <p role="status" className="rounded-xl bg-teal-100 p-4 text-teal-950">Workout finished. <a className="underline" href={url(finishedMessage)}>View saved results</a></p>}{message && (!document || !next || executionId || program) && <p role="status">{message}</p>}
     {pending && (!document || !next || executionId || program) && <button className={control} disabled={busy} onClick={() => void submit(pending)}>Check again</button>}
@@ -253,9 +253,9 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
           blocked={busy || failed || !!pending || advanceLocked || amendmentLocked} onLock={setSkipLocked} refresh={async (command, planCompleted) => {
             const value = await load(undefined, command, planCompleted); if (!value || !('occurrences' in value)) throw new Error('Plan read failed');
           }} />;
-      const preview = <div className={styles.workoutPreview} data-workout-preview data-train={studioView === 'train' || undefined}>
+      const content = <div className={styles.workoutPreview} data-workout-preview data-train={studioView === 'train' || undefined}>
         <Hero>
-        {studioEnabled && document && studioView !== 'train' && <StudioIron />}
+        {studioEnabled && document && studioView !== 'train' && <StudioIron workoutName={previewWorkout?.name} />}
         {studioEnabled && document && (eligible || selectedOpen) ?
           <p className={styles.day}>{selectedOpen ? 'In progress' : alternate ? 'Selected' : 'Up next'}{day >= 0 && ' · Day ' + (day + 1)}</p> :
         <div className={styles.previewHeading}><p className={styles.eyebrow}>{selectedRow?.status === 'Finished' || selectedRow?.status === 'Skipped' ? 'Workout review' : 'Workout preview'}</p>
@@ -298,6 +298,9 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
           : <PlannedWorkout workout={previewWorkout} design={!!document} hideLoad />)}
         {studioEnabled && skipAction}
       </div>;
+      const preview = daily && previewWorkout && eligible && !next.execution && !pending
+        ? <PreviousWorkoutProvider next={next} workout={previewWorkout}>{content}</PreviousWorkoutProvider>
+        : content;
       const advancement = <AdvanceWeek key={`advance:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch}
         blocked={busy || failed || !!pending || amendmentLocked || (!program && skipLocked)} onLock={setAdvanceLocked} refresh={async () => {
           const value = await load(); if (!value || !('occurrences' in value)) throw new Error('Plan read failed'); return value;

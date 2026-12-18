@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { summarizeSession } from '@/lib/engine/trainer2/block-insights';
 import { compatibleLoggingLoad, sameLoggingExercise } from '@/lib/engine/trainer2/logging-prefill';
-import { validateExecutionRead, type NextWorkoutRead } from '@/lib/trainer2-contracts/execution';
+import { validateExecutionRead, type ExecutionRead, type NextWorkoutRead } from '@/lib/trainer2-contracts/execution';
 import { loadLabel } from './pound-display';
 import type { WorkoutIntent } from './training-summary';
 
@@ -26,15 +26,21 @@ export function openingReference(session: ReturnType<typeof summarizeSession>, f
   return { load, reps: result.reps.value, rir: result.rir };
 }
 
-export function OpeningReference({ next, workout, focus }: {
-  next: NextWorkoutRead; workout: WorkoutIntent; focus: Position;
-}) {
-  const previous = next.effectiveOccurrences?.filter(o => workout.workoutKey && o.workoutKey === workout.workoutKey);
-  const index = previous?.findIndex(o => o.id === workout.id) ?? -1;
-  const prior = index > 0 ? previous?.[index - 1] : undefined;
-  const row = prior && next.occurrences.find(r => r.occurrenceId === prior?.id && r.status === 'Finished');
-  const id = row?.executionId;
-  const [reference, set] = useState<ReturnType<typeof openingReference>>(null);
+const PreviousSession = createContext<ExecutionRead | null | undefined>(undefined);
+
+export function usePreviousSession() {
+  return useContext(PreviousSession);
+}
+
+function useFinishedWorkout(next: NextWorkoutRead, workout: WorkoutIntent, enabled: boolean) {
+  const occurrences = next.effectiveOccurrences ?? [];
+  const index = occurrences.findIndex(o => o.id === workout.id);
+  const prior = enabled && workout.workoutKey && index > 0
+    ? occurrences.slice(0, index).reverse().find(o => o.workoutKey === workout.workoutKey &&
+      next.occurrences.some(row => row.occurrenceId === o.id && row.status === 'Finished'))
+    : undefined;
+  const id = prior && next.occurrences.find(row => row.occurrenceId === prior.id)?.executionId;
+  const [savedSession, setSession] = useState<ExecutionRead | null>(null);
   useEffect(() => {
     if (!id || !prior) return;
     const controller = new AbortController();
@@ -45,11 +51,30 @@ export function OpeningReference({ next, workout, focus }: {
       const saved = await validateExecutionRead(await response.json(), next.accountId, executionId);
       if (controller.signal.aborted || saved.lifecycle !== 'Finished' || saved.initial.planId !== next.planId ||
           saved.initial.occurrence.id !== prior?.id || saved.initial.revisionId !== next.revisionId) return;
-      set(openingReference(summarizeSession(saved), focus));
+      setSession(saved);
     }
     void load(id).catch(() => { /* Prior results are optional. Keep the prescribed target visible. */ });
     return () => controller.abort();
-  }, [id, prior, focus, next.accountId, next.planId, next.revisionId]);
+  }, [id, prior, next.accountId, next.planId, next.revisionId]);
+  return savedSession && savedSession.executionId === id && savedSession.initial.occurrence.id === prior?.id &&
+    savedSession.initial.planId === next.planId && savedSession.initial.revisionId === next.revisionId &&
+    savedSession.initial.accountId === next.accountId ? savedSession : null;
+}
+
+export function PreviousWorkoutProvider({ next, workout, children }: {
+  next: NextWorkoutRead; workout: WorkoutIntent; children: ReactNode;
+}) {
+  const session = useFinishedWorkout(next, workout, true);
+  return <PreviousSession.Provider value={session}>{children}</PreviousSession.Provider>;
+}
+
+export function OpeningReference({ next, workout, focus }: {
+  next: NextWorkoutRead; workout: WorkoutIntent; focus: Position;
+}) {
+  const shared = usePreviousSession();
+  const standalone = useFinishedWorkout(next, workout, shared === undefined);
+  const saved = shared === undefined ? standalone : shared;
+  const reference = saved && openingReference(summarizeSession(saved), focus);
   if (!reference) return null;
   return <span className="mt-2 block text-base">
     Previous first set · {reference.load} × {reference.reps}{reference.rir !== null && ' · ' + reference.rir + ' RIR'}

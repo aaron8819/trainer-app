@@ -106,8 +106,9 @@ describe('Workout start consumer', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { resolveRead = resolve; })));
     render(<Workout accountId={accountId} ownershipEpoch={0} planId={planId}
       document={document} />);
-    expect(screen.getByRole('heading', { name: 'Training' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: v6Shell ? 'Today' : 'Training' })).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('Getting your training ready');
+    if (v6Shell) expect(screen.getByText('Session plan').closest('[aria-hidden]')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('button', { name: 'Start workout' })).toBeNull();
     expect(screen.queryByRole('progressbar')).toBeNull();
     await act(async () => resolveRead(response({ ...next, occurrence: document.occurrences[0],

@@ -25,9 +25,9 @@ beforeEach(() => {
 const page = (view?: string) => TrainingPage({ searchParams: Promise.resolve({ view }) });
 
 it('opens the existing active plan after authorized read-only entry', async () => {
-  fixture.home.mockResolvedValue({ plans: [{ id: 'draft', lifecycle: 'Draft' }, active] });
+  fixture.home.mockResolvedValue({ activePlanId: active.id, plans: [] });
   await expect(page()).rejects.toThrow(`NEXT_REDIRECT:/trainer2/dev/drafts?planId=${active.id}`);
-  expect(fixture.home).toHaveBeenCalledExactlyOnceWith(db, principal);
+  expect(fixture.home).toHaveBeenCalledExactlyOnceWith(db, principal, 'entry');
   expect(fixture.context.mock.calls[0].slice(1)).toEqual(['read', false]);
 });
 
@@ -46,6 +46,7 @@ it('preserves intentional Program list access even with an active plan', async (
   const document = new DOMParser().parseFromString(renderToStaticMarkup(await page('program')),
     'text/html');
   expect(document.querySelector('h1')?.textContent).toBe('Program');
+  expect(fixture.home).toHaveBeenCalledExactlyOnceWith(db, principal, 'program');
   expect(document.querySelector('a')?.getAttribute('href'))
     .toBe(`/trainer2/dev/drafts?planId=${active.id}&view=program`);
 });

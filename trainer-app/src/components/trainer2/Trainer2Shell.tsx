@@ -124,7 +124,14 @@ function Trainer2Navigation({ pathname, destination, bottomOffset }: { pathname:
           </button>}
         </nav>
         {v6Shell ? <dialog ref={menu} aria-label="More" className={styles.more}>
-          <form method="dialog"><button type="submit">Close</button></form>
+          <div className={styles.moreHeader}>
+            <h2>More</h2>
+            <button type="button" aria-label="Close" onClick={() => menu.current?.close()}>
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
           <Link href={items[2].href} onClick={() => menu.current?.close()}>Builder</Link>
           <Link href="/trainer2/auth" onClick={() => menu.current?.close()}>Settings</Link>
           <Link href="/trainer2?view=program" onClick={() => menu.current?.close()}>Program history</Link>

@@ -93,7 +93,10 @@ describe('Trainer2 shell destinations', () => {
       expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#trainer-content');
       fireEvent.click(screen.getByRole('button', { name: 'More' }));
       expect(screen.getByRole('dialog', { name: 'More' })).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'More' })).toBeVisible();
       expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/trainer2/auth');
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
     } else expect(screen.getByRole('navigation').textContent).toBe('TodayTrainProgressProgram');
   });
   it('keeps device access and sign-in minimal', () => {

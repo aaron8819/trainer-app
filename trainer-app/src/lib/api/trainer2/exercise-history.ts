@@ -9,7 +9,7 @@ import { catalog, catalogExercise } from '../../engine/trainer2/catalog';
 import type { ExecutionRead } from '../../trainer2-contracts/execution';
 import type { PerformedResult } from '../../trainer2-contracts/set-results';
 import { compatibleCustomHistory, compatiblePrevious } from './previous-performance';
-import { readExecution } from './execution';
+import { readExecution, readHistoryExecutions } from './execution';
 import type { ServerPrincipal } from './principal';
 
 type Position = ExecutionRead['initial']['occurrence']['positions'][number];
@@ -53,8 +53,9 @@ export async function readExerciseHistory(tx: Prisma.TransactionClient, principa
   const candidates = await tx.trainer2ExecutionFinish.findMany({ where: { accountId: principal.accountId, executionId: { not: executionId }, finishedAt: { lte: new Date(current.initial.startedAt) }, ...(boundary ? { OR: [{ finishedAt: { lt: boundary.finishedAt } }, { finishedAt: boundary.finishedAt, executionId: { gt: boundary.executionId } }] } : {}) }, orderBy: [{ finishedAt: 'desc' }, { executionId: 'asc' }], take: 6, select: { executionId: true } });
   if (candidates.length > 5) output.nextCursor = candidates[4].executionId;
   const currentResults = current.results.flatMap(r => r.result && ownedCurrent?.targets.some(t => t.id === r.targetId) ? [r.result] : []);
-  for (const candidate of candidates.slice(0, 5)) {
-    const source = await readExecution(tx, principal, candidate.executionId);
+  const ids = candidates.slice(0, 5).map(candidate => candidate.executionId);
+  const matched: { initial: ExecutionRead['initial']; session: ExerciseHistoryRead['sessions'][number] }[] = [];
+  for await (const source of readHistoryExecutions(tx, principal, ids)) {
     if (source?.lifecycle !== 'Finished' || !source.finish) continue;
     const matches = effectiveOccurrence(source).positions.filter(p => samePerformancePosition(position, p, planId, source.initial.planId) || isLegacyBackExtension(position, p));
     if (matches.length > 1) { output.limited = true; output.nextCursor = null; break; }
@@ -73,13 +74,25 @@ export async function readExerciseHistory(tx: Prisma.TransactionClient, principa
       const r = s.result, a = anchor.result;
       return (!r.reps || r.reps.basis === a.reps?.basis) && (!r.measurement || (!!a.measurement && sameMeasurementSetup(r.measurement, a.measurement)));
     });
-    const revision = await tx.trainer2PlanRevision.findFirst({ where: { id: source.initial.revisionId, planId: source.initial.planId, accountId: principal.accountId }, select: { document: true, contentHash: true } });
-    let deload: boolean | null = null;
-    if (revision && revision.contentHash === source.initial.sourceContentHash && integrityHash(canonicalJson(revision.document)) === revision.contentHash) {
-      const parsed = savedDraftDocument.safeParse(revision.document);
-      if (parsed.success && parsed.data.occurrences.some(o => o.id === source.initial.occurrence.id && o.stageId === source.initial.stage.id)) deload = parsed.data.builder?.weeks.find(w => w.stageId === source.initial.stage.id)?.deload ?? null;
-    }
-    output.sessions.push({ executionId: source.executionId, workoutName: source.initial.occurrence.name, finishedAt: source.finish.finishedAt, deload, sets });
+    matched.push({ initial: source.initial, session: { executionId: source.executionId,
+      workoutName: source.initial.occurrence.name, finishedAt: source.finish.finishedAt, deload: null, sets } });
   }
+  if (!matched.length) return output;
+  const revisions = await tx.trainer2PlanRevision.findMany({
+    where: { accountId: principal.accountId, OR: matched.map(({ initial }) => ({ id: initial.revisionId, planId: initial.planId })) },
+    select: { id: true, planId: true, document: true, contentHash: true },
+  });
+  for (const revision of revisions) {
+    if (integrityHash(canonicalJson(revision.document)) !== revision.contentHash) continue;
+    const parsed = savedDraftDocument.safeParse(revision.document);
+    if (!parsed.success) continue;
+    for (const { initial, session } of matched) {
+      if (revision.id !== initial.revisionId || revision.planId !== initial.planId || revision.contentHash !== initial.sourceContentHash) continue;
+      if (parsed.data.occurrences.some(o => o.id === initial.occurrence.id && o.stageId === initial.stage.id)) {
+        session.deload = parsed.data.builder?.weeks.find(w => w.stageId === initial.stage.id)?.deload ?? null;
+      }
+    }
+  }
+  output.sessions = matched.map(match => match.session);
   return output;
 }

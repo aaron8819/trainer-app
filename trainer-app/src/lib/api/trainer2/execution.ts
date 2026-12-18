@@ -1,3 +1,4 @@
+import type { Trainer2Execution, Trainer2ExecutionDiscard, Trainer2ExecutionFinish, Trainer2SetResultRevision } from '@prisma/client';
 import { readPlanAmendments } from './plan-amendments-read';
 import { amendedOccurrence, pendingBackExtensionPositions } from '../../engine/trainer2/plan-exercise-amendment';
 import { readExerciseAdditions } from './exercise-additions-read';
@@ -8,6 +9,10 @@ import { authoredWeeks, eligibleCurrentWeekOccurrences } from '../../engine/trai
 import { readOccurrenceResolution } from './occurrence-resolution';
 import { finishBinding } from '../../trainer2-contracts/workout-finish';
 import { savedSetResult } from '../../trainer2-contracts/set-results';
+import { setSkip } from '../../trainer2-contracts/skip-set';
+import { setAddition } from '../../trainer2-contracts/add-set';
+import { exerciseAddition } from '../../trainer2-contracts/add-exercise';
+import { exerciseSwap } from '../../trainer2-contracts/exercise-swap';
 import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { initialPrescription, START_POLICY, startOccurrenceCommand, type ExecutionRead } from '../../trainer2-contracts/execution';
@@ -36,30 +41,99 @@ export async function readExecution(tx: DB, principal: ServerPrincipal, executio
   await authorizeAccount(tx, principal);
   const row = await tx.trainer2Execution.findFirst({ where: { id: executionId, accountId: principal.accountId } });
   if (!row) return null;
-  const parsed = initialPrescription.safeParse(row.initialPrescription);
-  if (!parsed.success) throw new InvalidStartSnapshot();
-  const initial = parsed.data;
-  if (!['Open', 'Finished', 'Discarded'].includes(row.lifecycle) || initial.executionId !== row.id || initial.accountId !== principal.accountId ||
-    initial.planId !== row.planId || initial.revisionId !== row.revisionId || initial.occurrence.id !== row.occurrenceId ||
-    initial.startedAt !== row.startedAt.toISOString() || canonicalJson(initial) !== row.canonicalContent ||
-    integrityHash(row.canonicalContent) !== row.contentHash) throw new InvalidStartSnapshot();
+  const initial = validatedStart(row, principal.accountId);
   const revisions = await tx.trainer2SetResultRevision.findMany({ where: { accountId: principal.accountId, executionId: row.id }, orderBy: [{ targetId: 'asc' }, { version: 'desc' }] });
-  const history = revisions.map(r => savedSetResult.parse({ executionId: r.executionId, targetId: r.targetId, performedSetId: r.performedSetId, version: r.version, result: r.result, reason: r.reason, actionId: r.actionId, recordedAt: r.recordedAt.toISOString(), ...(r.assignment ? { assignment: r.assignment } : {}) }));
-  const seen = new Set<string>();
-  const results = revisions.filter(r => { if (seen.has(r.targetId)) return false; seen.add(r.targetId); return true; })
-    .map(r => savedSetResult.parse({ executionId: r.executionId, targetId: r.targetId, performedSetId: r.performedSetId, version: r.version, result: r.result, reason: r.reason, actionId: r.actionId, recordedAt: r.recordedAt.toISOString(), ...(r.assignment ? { assignment: r.assignment } : {}) }));
   const skips = await readSetSkips(tx, principal.accountId, row.id);
   const exerciseAdditions = await readExerciseAdditions(tx, principal.accountId, row.id);
   const additions = await readSetAdditions(tx, principal.accountId, row.id);
   const swaps = await readExerciseSwaps(tx, principal.accountId, row.id);
   const finish = await tx.trainer2ExecutionFinish.findUnique({ where: { executionId: row.id } });
-  if ((row.lifecycle === 'Finished') !== !!finish) throw new InvalidStartSnapshot();
   const discard = await tx.trainer2ExecutionDiscard.findUnique({ where: { executionId: row.id } });
+  return assembleExecution(row, initial, { revisions, skips, exerciseAdditions, additions, swaps, finish, discard });
+}
+
+function validatedStart(row: Trainer2Execution, accountId: string) {
+  const parsed = initialPrescription.safeParse(row.initialPrescription);
+  if (!parsed.success) throw new InvalidStartSnapshot();
+  const initial = parsed.data;
+  if (!['Open', 'Finished', 'Discarded'].includes(row.lifecycle) || initial.executionId !== row.id || initial.accountId !== accountId ||
+    initial.planId !== row.planId || initial.revisionId !== row.revisionId || initial.occurrence.id !== row.occurrenceId ||
+    initial.startedAt !== row.startedAt.toISOString() || canonicalJson(initial) !== row.canonicalContent ||
+    integrityHash(row.canonicalContent) !== row.contentHash) throw new InvalidStartSnapshot();
+  return initial;
+}
+
+type ExecutionFacts = {
+  revisions: Trainer2SetResultRevision[];
+  skips: Awaited<ReturnType<typeof readSetSkips>>;
+  exerciseAdditions: Awaited<ReturnType<typeof readExerciseAdditions>>;
+  additions: Awaited<ReturnType<typeof readSetAdditions>>;
+  swaps: Awaited<ReturnType<typeof readExerciseSwaps>>;
+  finish: Trainer2ExecutionFinish | null;
+  discard: Trainer2ExecutionDiscard | null;
+};
+
+function assembleExecution(row: Trainer2Execution, initial: ExecutionRead['initial'], facts: ExecutionFacts): ExecutionRead {
+  const { revisions, skips, exerciseAdditions, additions, swaps, finish, discard } = facts;
+  const history = revisions.map(r => savedSetResult.parse({ executionId: r.executionId, targetId: r.targetId, performedSetId: r.performedSetId, version: r.version, result: r.result, reason: r.reason, actionId: r.actionId, recordedAt: r.recordedAt.toISOString(), ...(r.assignment ? { assignment: r.assignment } : {}) }));
+  const seen = new Set<string>();
+  const results = history.filter(r => {
+    if (seen.has(r.targetId)) return false;
+    seen.add(r.targetId);
+    return true;
+  });
+  if ((row.lifecycle === 'Finished') !== !!finish) throw new InvalidStartSnapshot();
   if ((row.lifecycle === 'Discarded') !== !!discard || (discard && (revisions.length || skips.length || additions.length || exerciseAdditions.length))) throw new InvalidStartSnapshot();
   return { exerciseAdditions, additions, swaps, skips, discard: discard ? { actionId: discard.actionId, actorAccountId: discard.accountId, discardedAt: discard.discardedAt.toISOString() } : null, executionId: row.id, lifecycle: row.lifecycle as 'Open' | 'Finished' | 'Discarded', contentHash: row.contentHash, initial, results, history,
     finish: finish ? { actionId: finish.actionId, finishedAt: finish.finishedAt.toISOString(), expected: finishBinding.parse(finish.expected),
       unknownTargetIds: finish.unknownTargetIds as string[], planCompleted: finish.planCompleted } : null };
 }
+// History consumers stop on ambiguity or a gap. Fetch the bounded page together,
+// but validate in candidate order so an unreachable older row cannot fail the page.
+export async function* readHistoryExecutions(tx: DB, principal: ServerPrincipal, ids: string[]) {
+  if (!ids.length) return;
+  if (ids.length > 5) throw new RangeError('History page exceeds five executions');
+  await authorizeAccount(tx, principal);
+  const { accountId } = principal;
+  const rows = await tx.trainer2Execution.findMany({ where: { accountId, id: { in: ids } } });
+  const where = { accountId, executionId: { in: ids } };
+  const revisions = await tx.trainer2SetResultRevision.findMany({
+    where, orderBy: [{ targetId: 'asc' }, { version: 'desc' }],
+  });
+  const skips = await tx.trainer2SetSkip.findMany({
+    where, orderBy: { targetId: 'asc' },
+    select: { executionId: true, targetId: true, actionId: true, skippedAt: true },
+  });
+  const additionFields = { executionId: true, actionId: true, contentHash: true, content: true, recordedAt: true } as const;
+  const exercises = await tx.trainer2ExerciseAddition.findMany({
+    where, orderBy: { ordinal: 'asc' }, select: additionFields,
+  });
+  const additions = await tx.trainer2SetAddition.findMany({
+    where, orderBy: [{ positionId: 'asc' }, { ordinal: 'asc' }], select: additionFields,
+  });
+  const swaps = await tx.trainer2ExerciseSwap.findMany({
+    where, orderBy: [{ positionId: 'asc' }, { version: 'asc' }],
+    select: { ...additionFields, positionId: true, version: true, previousActionId: true, instructionEpoch: true },
+  });
+  const finishes = await tx.trainer2ExecutionFinish.findMany({ where });
+  const discards = await tx.trainer2ExecutionDiscard.findMany({ where });
+
+  for (const id of ids) {
+    const row = rows.find(r => r.id === id);
+    if (!row) { yield null; continue; }
+    const belongs = (r: { executionId: string }) => r.executionId === id;
+    yield assembleExecution(row, validatedStart(row, accountId), {
+      revisions: revisions.filter(belongs),
+      skips: skips.filter(belongs).map(r => setSkip.parse({ ...r, skippedAt: r.skippedAt.toISOString() })),
+      exerciseAdditions: exercises.filter(belongs).map(r => exerciseAddition.parse({ ...r, recordedAt: r.recordedAt.toISOString() })),
+      additions: additions.filter(belongs).map(r => setAddition.parse({ ...r, recordedAt: r.recordedAt.toISOString() })),
+      swaps: swaps.filter(belongs).map(r => exerciseSwap.parse({ ...r, recordedAt: r.recordedAt.toISOString() })),
+      finish: finishes.find(belongs) ?? null,
+      discard: discards.find(belongs) ?? null,
+    });
+  }
+}
+
 export async function readNextWorkout(tx: DB, principal: ServerPrincipal, planId: string) {
   await authorizeAccount(tx, principal);
   const { plan, revision, intent: originalIntent } = await activeSource(tx, principal.accountId, planId, true);

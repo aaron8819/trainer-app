@@ -41,6 +41,10 @@ from **Completed programs**, using persisted lifecycle only. Each entry shows it
 saved name and revision save date (not a claimed completion date). Navigation
 metadata is owned by `src/lib/api/trainer2/training-home.ts`, scoped to the authorized
 account and exact plan/revision pair; missing labels fall back to “Saved program”.
+On default entry, the authorized reader selects only the first retained active plan ID
+in ascending ID order. A match redirects without loading revision documents. A miss
+adds one lookup before the normal list read. Explicit Program navigation goes straight
+to the list, including when an active plan exists.
 Opening an accepted/completed plan uses its existing validated `view=program`
 read, week selector and View results links. Browsing never changes the active
 program or historical prescriptions. Existing explicitly authorized result-correction

@@ -11,19 +11,16 @@ export const dynamic = "force-dynamic";
 export default async function TrainingPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   if (!developmentEnabled() && !hostedEnabled()) notFound();
   const request = new Request("http://localhost/trainer2", { headers: await headers() });
+  const program = (await searchParams).view === 'program';
   let home;
   try {
     const { db, principal } = await requestContext(request, "read", false);
-    home = await readTrainingHome(db, principal);
+    home = await readTrainingHome(db, principal, program ? "program" : "entry");
   } catch (error) {
     if (error instanceof DraftAccessError) redirect("/trainer2/auth");
     throw error;
   }
-  const program = (await searchParams).view === 'program';
-  if (!program) {
-    const active = home.plans.find(plan => plan.lifecycle === 'Active');
-    if (active) redirect(`/trainer2/dev/drafts?planId=${encodeURIComponent(active.id)}`);
-  }
+  if (home.activePlanId) redirect(`/trainer2/dev/drafts?planId=${encodeURIComponent(home.activePlanId)}`);
   return <main className={styles.home}>
     <header className={styles.title}><h1>{program ? 'Program' : 'Training'}</h1>
       <p className={styles.subtitle}>{program ? 'Your saved plans and prescriptions.' : 'Your training, one workout at a time.'}</p></header>

@@ -16,9 +16,14 @@
   background: var(--pilot-card); color: var(--pilot-ink); border-radius: 20px; padding: 16px;
 }
 .more::backdrop { background: #102c2566; }
-.more form { text-align: right; }
-.more a, .more button { min-height: 44px; padding: 12px; font-weight: 600; cursor: pointer; }
-.more a { display: block; border-top: 1px solid var(--pilot-line); }
+.moreHeader { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.moreHeader h2 { font-size: 20px; font-weight: 700; }
+.shell .moreHeader button {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  background: var(--pilot-soft); color: var(--pilot-ink); cursor: pointer;
+}
+.more a { display: block; min-height: 44px; padding: 14px 0; font-weight: 600; border-top: 1px solid var(--pilot-line); }
+.more a:active { background: var(--pilot-soft); }
 @media (max-width: 799px) {
   :global(html):has(.shell[data-v6] .tabs) { scroll-padding-bottom: calc(var(--trainer-v6-dock, 96px) + 12px); }
   .shell[data-v6]:has(.tabs) {

@@ -344,7 +344,19 @@ function mockDialogs() {
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } });
 }
 
-it.runIf(v6Logger)('keeps first-set tools accessible and recovers a lost receipt after switching sets and reloading', async () => {
+it.runIf(v6Logger)('keeps first-set help and tools accessible', () => {
+  mockDialogs();
+  vi.stubGlobal('fetch', activeTransport([]));
+  render(<ActiveHarness value={activeFixture()} read={async () => []} />);
+  expect(screen.getByText('History, swap & set details').closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(screen.getByRole('button', { name: 'Set help' }));
+  expect(screen.getByRole('dialog', { name: 'Logging a set' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  revealSetDetails();
+  expect(screen.getByRole('button', { name: 'Note' })).toBeVisible();
+});
+
+it.runIf(v6Logger)('recovers a lost receipt after switching sets and reopening the browser', async () => {
   mockDialogs();
   const value = activeFixture(), results: SavedSetResult[] = [];
   const transport = activeTransport(results);
@@ -361,32 +373,30 @@ it.runIf(v6Logger)('keeps first-set tools accessible and recovers a lost receipt
   });
   const read = vi.fn(async () => [...results]);
   const view = render(<ActiveHarness value={value} read={read} />);
-  expect(screen.getByText('History, swap & set details').closest('details')).not.toHaveAttribute('open');
-  fireEvent.click(screen.getByRole('button', { name: 'Set help' }));
-  expect(screen.getByRole('dialog', { name: 'Logging a set' })).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  revealSetDetails();
-  expect(screen.getByRole('button', { name: 'Note' })).toBeVisible();
   fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '7' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
-  await screen.findByRole('button', { name: 'Retry save' });
-  fireEvent.click(screen.getAllByRole('button', { name: / set 2, open$/ })[0]);
-  expect(screen.getByRole('button', { name: /Review unconfirmed save/ })).toBeVisible();
+  fireEvent.click(within(screen.getByLabelText('Set 1 actual result')).getByRole('button', { name: 'Log set' }));
+  await screen.findByText('Retry save', { selector: 'button' });
+  fireEvent.click(screen.getAllByLabelText(/ set 2, open$/)[0]);
+  expect(screen.getByText(/Review unconfirmed save/, { selector: 'button' })).toBeVisible();
   expect(screen.getByRole('region', { name: 'Before finishing' })).toHaveTextContent('Set 1 · Save unconfirmed');
+  const timerKey = 'trainer2-rest:' + accountId + ':' + value.executionId;
+  const deadline = JSON.parse(localStorage.getItem(timerKey)!).deadline;
   view.unmount();
+  sessionStorage.clear();
   render(<ActiveHarness value={value} read={read} />);
-  fireEvent.click(await screen.findByRole('button', { name: /Review unconfirmed save/ }));
+  fireEvent.click(await screen.findByText(/Review unconfirmed save/, { selector: 'button' }));
   expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('7');
   expect(screen.getByLabelText('Set 1 Actual reps')).toBeDisabled();
   expect(requests).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
+  fireEvent.click(screen.getByText('Retry save', { selector: 'button' }));
   await screen.findByLabelText('Set 2 Actual reps');
+  expect(JSON.parse(localStorage.getItem(timerKey)!).deadline).toBe(deadline);
   expect(requests).toEqual([requests[0], requests[0]]);
   expect(screen.queryByRole('region', { name: 'Before finishing' })).toBeNull();
   expect(results).toHaveLength(1);
   expect(results[0].targetId).toBe(value.initial.positions[0].targets[0].id);
   expect(read).toHaveBeenCalledOnce();
-  expect(screen.queryByRole('button', { name: 'Retry save' })).toBeNull();
+  expect(screen.queryByText('Retry save', { selector: 'button' })).toBeNull();
 });
 
 it('compares multiple history sessions without changing unsaved logger inputs', async () => {
@@ -457,6 +467,28 @@ function unrecordedSet(number: number) {
 const recordedFirstSet = pilotLogger ? / set 1, logged$/ : /, set 1, recorded/;
 
 describe('Single active set and queue', () => {
+  it.runIf(pilotLogger)('retains Do later across a new tab and finishes the current exercise first', async () => {
+    const value = activeFixture(), results: SavedSetResult[] = [];
+    const [a, b] = value.initial.positions;
+    vi.stubGlobal('fetch', activeTransport(results));
+    const mount = () => render(<ActiveHarness value={value} read={async () => [...results]} />);
+    const view = mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Do later' }));
+    view.unmount();
+    sessionStorage.clear();
+    mount();
+    const jump = screen.getByLabelText('Jump to exercise');
+    expect(jump).toHaveValue(b.id);
+    expect(screen.getAllByRole('button', { name: unrecordedSet(1) })[0]).toHaveAttribute('aria-pressed', 'true');
+    for (const number of [1, 2]) {
+      fireEvent.change(screen.getByLabelText('Set ' + number + ' Actual reps'), { target: { value: '8' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
+      await screen.findByLabelText('Set ' + (number === 1 ? 2 : 1) + ' Actual reps');
+    }
+    expect(results.map(row => row.targetId)).toEqual(b.targets.map(t => t.id));
+    expect(screen.getByLabelText('Jump to exercise')).toHaveValue(a.id);
+  });
+
   it.runIf(studioEnabled).each(['retained', 'missing', 'malformed'])(
     'starts history only for the resolved exercise on resume (%s)', async selection => {
       const value = activeFixture();
@@ -573,20 +605,7 @@ describe('Single active set and queue', () => {
     fireEvent.click(add);
     if (pilotLogger) fireEvent.click(await screen.findByRole('button', { name: 'Add set' }));
     const added = await screen.findByRole('button', { name: unrecordedSet(3) });
-    if (pilotLogger && !readyToFinish) {
-      expect(added).toHaveAttribute('aria-pressed', 'true');
-      if (savingLast) {
-        await act(async () => finishSave([...results]));
-        expect(results.map(result => result.targetId)).toEqual([position.targets[0].id]);
-        expect(added).toHaveAttribute('aria-pressed', 'true');
-      } else {
-        const draft = screen.getByRole('button', { name: / set 1, draft$/ });
-        await waitFor(() => expect(draft).toBeEnabled());
-        fireEvent.click(draft);
-        expect(await screen.findByLabelText('Set 1 Actual reps')).toHaveValue('7');
-        expect(results).toEqual([]);
-      }
-    } else if (readyToFinish) {
+    if (readyToFinish) {
       expect(added).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByLabelText('Set 3 Actual reps')).toBeVisible();
     } else if (savingLast) {
@@ -759,7 +778,7 @@ it.runIf(v6Logger && process.env.TRAINER_BASELINE === '1')('measures the synthet
         occurrences: plan.occurrences.map(o => ({ occurrenceId: o.id, name: o.name,
           stageName: 'Week 1', status: 'Pending', skip: null })) });
     }
-    if (url === path) return response(saved);
+    if (url === path || url === path + '?view=results') return response(saved);
     if (url.startsWith(path + '/history?')) {
       const params = new URL(url, 'https://fixture.test').searchParams;
       const positionId = params.get('positionId')!;
@@ -796,7 +815,7 @@ it.runIf(v6Logger && process.env.TRAINER_BASELINE === '1')('measures the synthet
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const reply: Response = serve(url, init);
     const route = url.startsWith(path + '/') ? new URL(url, 'https://fixture.test').searchParams.get('view')!
-      : url === path ? 'execution' : url.split('/').pop()!;
+      : url === path ? 'execution' : url === path + '?view=results' ? 'readback' : url.split('/').pop()!;
     requests.push({ route, body: reply.clone(), signal: init.signal });
     return reply;
   });
@@ -837,7 +856,7 @@ it.runIf(v6Logger && process.env.TRAINER_BASELINE === '1')('measures the synthet
     await screen.findByLabelText('Set 1 Actual reps');
     await screen.findByRole('button', { name: /^No match/ });
   });
-  await measure('Log', ['results', 'execution'], async () => {
+  await measure('Log', ['results', 'readback'], async () => {
     fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '8' } });
     fireEvent.click(button('Log set'));
     await screen.findByLabelText('Set 2 Actual reps');
@@ -945,7 +964,7 @@ it('identifies unreadable input on an inactive set and reviews it without cleari
   expect(screen.getByLabelText('Set 2 Actual reps')).toBeDisabled();
   expect(screen.getByText(/retained result request could not be read/)).toBeVisible();
   expect(finish).toBeDisabled();
-  expect(sessionStorage.getItem(key)).toBe('{');
+  expect(localStorage.getItem(key)).toBe('{');
   expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
 
@@ -967,22 +986,16 @@ it('reviews each draft by target even when exercise titles and set numbers match
   expect(reps()).toHaveValue('9');
 });
 
-import { recordRest, restRemaining, readRest } from './rest-state';
-it('starts full rest at confirmation and preserves the deadline through retries, dismissal and corrections', () => {
-  const record = { executionId: randomUUID(), targetId: randomUUID(), performedSetId: randomUUID(), actionId: randomUUID(), version: 1, reason: null,
-    recordedAt: '2026-09-16T00:00:00.000Z', result: { reps: { value: 8, basis: 'total' as const }, measurement: null, rir: null } };
-  const start = Date.parse(record.recordedAt), confirmed = start + 59000, timer = recordRest(null, record, true, confirmed)!;
-  expect(restRemaining(timer, confirmed)).toBe(180); expect(restRemaining(timer, confirmed + 60000)).toBe(120); expect(restRemaining(timer, confirmed + 190000)).toBe(0);
-  expect(recordRest(timer, record, true)).toBe(timer);
-  const dismissed = { ...timer, deadline: start };
-  expect(recordRest(readRest(JSON.stringify(dismissed)), record, true)).toEqual(dismissed);
-  expect(recordRest(timer, { ...record, version: 2, actionId: randomUUID() }, true)).toBe(timer);
-  const newer = { ...record, actionId: randomUUID(), recordedAt: new Date(start + 10000).toISOString() };
-  const next = recordRest(timer, newer, false, confirmed + 10000)!; expect(restRemaining(next, confirmed + 10000)).toBe(120);
-  expect(restRemaining(next, confirmed + 9750)).toBe(120); // Previous UI tick, before confirmation.
-  expect(restRemaining(timer, confirmed - 250)).toBe(180);
-  expect(restRemaining(next, confirmed + 11000)).toBe(119);
-  expect(recordRest(next, { ...record, actionId: randomUUID() }, true)?.deadline).toBe(next.deadline);
+import { startLocalRest, restRemaining, readRest } from './rest-state';
+it('counts eight seconds of network delay toward rest and ignores replay or older actions', () => {
+  const timer = startLocalRest(null, 'first', 1000, 180);
+  expect(restRemaining(timer, 9000)).toBe(172);
+  expect(restRemaining(timer, 750)).toBe(180);
+  expect(restRemaining(timer, 181000)).toBe(0);
+  const dismissed = { ...timer, deadline: 1000 };
+  expect(startLocalRest(readRest(JSON.stringify(dismissed)), 'first', 9000, 180)).toEqual(dismissed);
+  const next = startLocalRest(timer, 'second', 11000, 120);
+  expect(startLocalRest(next, 'older', 9000, 180).deadline).toBe(next.deadline);
   expect(readRest('{"version":1}')).toBeNull();
 });
 
@@ -1037,7 +1050,7 @@ it('exposes timer adjustments without disclosure and clamps below zero without c
   // Use a real record-derived state to retain the persisted rest-state contract.
   const record = { executionId: randomUUID(), targetId: randomUUID(), performedSetId: randomUUID(), actionId: randomUUID(), version: 1, reason: null,
     recordedAt: new Date(now).toISOString(), result: { reps: null, measurement: null, rir: null } };
-  const timer = { ...recordRest(null, record, true)!, deadline: state.deadline };
+  const timer = { ...startLocalRest(null, record.actionId, now, 180), deadline: state.deadline };
   const view = render(<RestBar state={timer} storageKey="timer-test" onChange={change} />);
   fireEvent.click(await screen.findByRole('button', { name: '+30 seconds' }));
   expect(screen.getByRole('timer', { name: 'Rest remaining' })).not.toHaveAttribute('aria-live');

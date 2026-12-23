@@ -51,9 +51,18 @@ export function compatibleStartingLoad(m: PerformedResult['measurement'], target
   return !!m && !!options && sameMeasurementSetup(m, options);
 }
 
-// Suggestions only: use unrounded mass for the nearest-five calculation; positive ties round up.
+// Presentation only. Never write a rounded display value back over an unchanged measurement.
+// The international avoirdupois pound is exactly 0.45359237 kg.
+export function pounds(value: string, unit: 'kg' | 'lb') {
+  if (unit === 'lb') return value;
+  const converted = Number(value) / 0.45359237;
+  const rounded = Math.round(converted * 100) / 100;
+  // A positive supported kg decimal must never display as zero.
+  return String(rounded || (converted > 0 ? Math.round(converted * 1e6) / 1e6 : 0));
+}
+// Equipment increments govern deliberate adjustments, never quantize a reference load.
 export function startingPounds(m: NonNullable<PerformedResult['measurement']>) {
-  return 'value' in m ? String(Math.round((Number(m.value) / (m.unit === 'kg' ? 0.45359237 : 1)) / 5) * 5) : null;
+  return 'value' in m ? pounds(m.value, m.unit) : null;
 }
 
 // Options are presentation defaults derived from confirmed results, not plan edits.

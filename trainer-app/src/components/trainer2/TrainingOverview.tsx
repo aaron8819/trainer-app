@@ -5,6 +5,7 @@ import { PersonalBackup } from './PersonalBackup';
 import { BlockInsights } from './BlockInsights';
 import { SessionBudget } from './SessionBudget';
 import { studioEnabled, v6Shell } from './studio';
+import { previewRest } from './studio-preferences';
 import { fitSession } from '@/lib/engine/trainer2/session-fit';
 import { WorkoutPreviewExercises } from './WorkoutPreviewExercises';
 import { WorkoutWarmup } from './WorkoutWarmup';
@@ -117,7 +118,7 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
   const daily = today && v6Shell;
   const lineup = daily && train;
   const budget = today && focus && status(focus) === 'Pending' &&
-    <SessionBudget key={focus.id} workout={focus} limit={daily ? { minutes: minutes ?? 45, setMinutes } : undefined} />;
+    <SessionBudget key={focus.id} workout={previewRest(focus, next.accountId, epoch)} limit={daily ? { minutes: minutes ?? 45, setMinutes } : undefined} />;
   const previewPanel = <section key="preview" className={today ? styles.session : styles.card + ' ' + styles.preview}
     aria-label="Workout preview" id={today ? 'studio-session' : undefined} tabIndex={today ? -1 : undefined}>
     {preview}
@@ -131,7 +132,7 @@ export function TrainingOverview({ studioView, epoch, document, next, program = 
     </div>
     <div className={styles.choices}>{group?.workouts.flatMap(({ occurrence: o }, i) => {
       const duration = lineup && status(o) === 'Pending' && o.positions.some(p => p.targets.length)
-        ? fitSession(o, { minutes: minutes ?? 45 }).full : null;
+        ? fitSession(previewRest(o, next.accountId, epoch), { minutes: minutes ?? 45 }).full : null;
       const choice = <article key={o.id} data-occurrence-id={o.id}>
         <button type="button" className={`${styles.choice} ${selectedId === o.id ? styles.active : ''}`} aria-pressed={selectedId === o.id}
           aria-describedby={duration !== null ? 'duration-' + o.id : undefined}

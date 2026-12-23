@@ -25,7 +25,7 @@ const saved: SavedSetResult = {
 };
 
 beforeEach(() => {
-  sessionStorage.clear();
+  sessionStorage.clear(); localStorage.clear();
   vi.stubGlobal('crypto', webcrypto);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -61,9 +61,41 @@ describe('effective prescribed RIR defaults', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
       await screen.findByRole('button', { name: 'Retry save' });
       const request = fetch.mock.calls[0][1] as RequestInit;
-      expect(recordSetResultCommand.parse(JSON.parse(String(request.body))).intent.result.rir)
-        .toBe(rir);
+      expect(recordSetResultCommand.parse(JSON.parse(String(request.body))).intent.result)
+        .toMatchObject({ rir, rirSource: 'inherited' });
     });
+
+  it('reports a deliberately selected default and starts rest only on the first retained request', async () => {
+    const fetch = captureSave(), onRest = vi.fn();
+    render(<SetResultRow {...props} prescription={prescription} onRest={onRest} restSeconds={90} />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: '2 RIR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
+    expect(onRest).toHaveBeenCalledOnce();
+    const command = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(command.intent.result).toMatchObject({ rir: '2', rirSource: 'reported' });
+    expect(onRest).toHaveBeenCalledWith(command.actionId, expect.any(Number), 90);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry save' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls[1][1].body).toBe(fetch.mock.calls[0][1].body);
+    expect(onRest).toHaveBeenCalledOnce();
+  });
+
+  it('retains the exact command through an expired login and browser restart', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ malformed: true }));
+    vi.stubGlobal('fetch', fetch);
+    const view = render(<SetResultRow {...props} prescription={prescription} />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
+    expect(await screen.findByText(/Sign in to the same account/)).toBeVisible();
+    view.unmount();
+    sessionStorage.clear();
+    render(<SetResultRow {...props} prescription={prescription} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry save' }));
+    await screen.findByText(/Save could not be confirmed/);
+    expect(fetch.mock.calls[1][1].body).toBe(fetch.mock.calls[0][1].body);
+  });
 
   it('leaves absent RIR blank even with ranged reps and previous effort', async () => {
     render(<SetResultRow {...props} prescription={{ ...prescription, rir: null,
@@ -79,7 +111,7 @@ describe('effective prescribed RIR defaults', () => {
     view.rerender(<SetResultRow {...props} prescription={{ ...prescription, rir: '3' }}
       preceding={[saved]} />);
     expect(screen.getByRole('button', { name: '3 RIR' })).toHaveAttribute('aria-pressed', 'true');
-    expect(sessionStorage.getItem(
+    expect(localStorage.getItem(
       `trainer2-result:${props.accountId}:${props.executionId}:${props.targetId}`)).toBeNull();
   });
 
@@ -89,11 +121,13 @@ describe('effective prescribed RIR defaults', () => {
       await ready();
       const selection = choice === 'clear' ? '2 RIR' : '1 RIR';
       fireEvent.click(screen.getByRole('button', { name: selection }));
+      if (choice === 'clear') fireEvent.click(screen.getByRole('button', { name: selection }));
       view.rerender(<SetResultRow {...props} prescription={{ ...prescription, rir: '5' }} />);
       if (choice === 'clear') expectBlank();
       else expect(screen.getByRole('button', { name: '1 RIR' }))
         .toHaveAttribute('aria-pressed', 'true');
       view.unmount();
+      sessionStorage.clear();
       render(<SetResultRow {...props} prescription={{ ...prescription, rir: '5' }} />);
       await ready();
       if (choice === 'clear') expectBlank();

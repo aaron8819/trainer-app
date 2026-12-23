@@ -14,8 +14,10 @@ export const loggingOptions = z.discriminatedUnion('kind', [
 export const performedResult = z.object({
   reps: z.object({ value: z.int().min(0).max(1000), basis: target.shape.reps.shape.basis }).strict().nullable(),
   measurement: measurement.nullable(), rir: target.shape.rir,
+  // Absent on legacy commands and results. Never infer a report from the value.
+  rirSource: z.enum(['inherited', 'reported']).optional(),
   loggingOptions: loggingOptions.optional(),
-}).strict().refine(r => !r.loggingOptions || r.measurement === null, 'Logging options apply only when weight is unspecified').refine(r => r.reps !== null || r.measurement !== null || r.rir !== null, 'Enter at least one actual result');
+}).strict().refine(r => !r.rirSource || r.rir !== null, 'Effort source requires RIR').refine(r => !r.loggingOptions || r.measurement === null, 'Logging options apply only when weight is unspecified').refine(r => r.reps !== null || r.measurement !== null || r.rir !== null, 'Enter at least one actual result');
 const recordedResult = performedResult.refine(r => r.reps !== null, 'Enter reps to log a set');
 const correctionReason = z.string().min(1).max(200).refine(v => v.trim().length > 0).optional();
 const setTarget = z.object({ executionId: id, targetId: id }).strict();

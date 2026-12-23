@@ -51,3 +51,12 @@ export function consecutiveHardSessions(account: string, epoch: number, ids: str
     return rating === 'Hard' || rating === 'Too hard';
   });
 }
+
+// Apply device settings to a disposable preview only. Never edit an accepted target.
+export function previewRest(workout: WorkoutIntent, account: string, epoch?: number): WorkoutIntent {
+  if (epoch === undefined) return workout;
+  return { ...workout, positions: workout.positions.map(position => {
+    const { rest } = readSetup(setupKey(account, epoch, position));
+    return rest ? { ...position, targets: position.targets.map(t => ({ ...t, restSeconds: rest })) } : position;
+  }) };
+}

@@ -20,7 +20,7 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   const queue = page.getByRole('region', { name: 'Exercise queue' });
   const shot = async (name: string) => page.screenshot({ path: resolve(artifact, name + '.png'), fullPage: true });
   const read = async () => page.evaluate(async path => { const response = await fetch(path); if (!response.ok) throw new Error('Execution read failed'); return response.json(); }, `/api/trainer2/executions/${executionId}`);
-  const draft = async () => page.evaluate(({ accountId, executionId }) => Object.fromEntries(Object.entries(sessionStorage).filter(([key]) => key.startsWith(`trainer2-result:${accountId}:${executionId}:`))), { accountId, executionId });
+  const draft = async () => page.evaluate(({ accountId, executionId }) => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith(`trainer2-result:${accountId}:${executionId}:`))), { accountId, executionId });
   if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1') {
     await page.goto(home);
     await expect(page.getByRole('link', { name: 'Today', exact: true })).toBeVisible();
@@ -124,6 +124,9 @@ export async function loggerJourney({ page, base, home, artifact, accountId, pla
   pass('Desktop, 390px, 320px stable entry, prescription prefill, history dialog, Escape, focus return and retained draft');
 
   await active.getByRole('button', { name: `${firstRir} RIR`, exact: true }).click();
+  const confirmedEffort = active.getByRole('button', { name: `${firstRir} RIR`, exact: true });
+  await expect(confirmedEffort).toHaveAttribute('aria-pressed', 'true');
+  await confirmedEffort.click();
   await expect(active.locator('button[aria-pressed="true"]')).toHaveCount(0);
   await active.getByRole('button', { name: 'Log set', exact: true }).click();
   await expect(active.getByLabel('Set 2 Actual reps', { exact: true })).toHaveValue('8');

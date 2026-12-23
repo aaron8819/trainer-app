@@ -5,7 +5,7 @@ import { createHypertrophyPlan } from '@/lib/engine/trainer2/plan-builder';
 import { SessionReflection, OpeningLoads } from './StudioPreferences';
 import { consecutiveHardSessions, openingKey, readOpening, setupKey } from './studio-preferences';
 import { WorkoutClock, toggleClock, runningClock } from './WorkoutClock';
-import { recordRest } from './rest-state';
+import { startLocalRest } from './rest-state';
 import { WorkoutCoach } from './WorkoutCoach';
 import { ActiveWorkout } from './ActiveWorkout';
 import { SessionBudget } from './SessionBudget';
@@ -118,8 +118,7 @@ it('keeps hard ratings device-local and requires adjacent finished sessions', ()
 });
 
 it('freezes remaining rest, honors off, and never restarts on an exact replay', () => {
-  const row = { version: 1, actionId: 'first', result: {}, recordedAt: new Date(0).toISOString() } as Parameters<typeof recordRest>[1];
-  const rest = recordRest(null, row, true, 1000, 60);
+  const rest = startLocalRest(null, 'first', 1000, 60);
   const paused = toggleClock(runningClock, rest, 21000);
   const resumed = toggleClock(paused.clock, paused.rest, 51000);
   expect(resumed.rest?.deadline).toBe(91000);
@@ -128,8 +127,8 @@ it('freezes remaining rest, honors off, and never restarts on an exact replay', 
   expect(toggleClock(paused.clock, rest, 51000, newer).rest).toBe(newer);
   render(<WorkoutClock started={new Date(1000).toISOString()} clock={{ ...resumed.clock, pausedAt: 61000 }} onToggle={() => {}} />);
   expect(screen.getByRole('button', { name: 'Resume timers' })).toHaveTextContent('Paused · 0:30');
-  expect(recordRest(resumed.rest, row, true, 53000)).toBe(resumed.rest);
-  expect(recordRest(null, row, true, 1000, 0)?.deadline).toBe(1000);
+  expect(startLocalRest(resumed.rest, 'first', 53000, 60)).toBe(resumed.rest);
+  expect(startLocalRest(null, 'first', 1000, 0)?.deadline).toBe(1000);
 });
 
 it('moves personal entries only for the same owner and never replaces existing ratings', async () => {
@@ -265,7 +264,7 @@ it.each(['matched', 'remote swap', 'swap before older page'])('binds history and
   const positionId = positions[0].id;
   const result = { measurement: { kind: 'externalLoad', convention: 'barbellTotal', unit: 'lb', value: '155',
     zeroMeaning: exercise.catalogFacts?.externalZeroMeaning ?? 'validZero' },
-    reps: { value: 6, basis: targets[0].reps.basis }, rir: '3' };
+    reps: { value: 6, basis: targets[0].reps.basis }, rir: '3', rirSource: 'reported' };
   const assignment = { positionId, version: 0, actionId: null, contentHash: execution.contentHash };
   const swapped = { ...assignment, version: 1, actionId: crypto.randomUUID() };
   const fetcher = vi.fn(async (url: string) => Response.json(url.includes('view=coach') ? {

@@ -78,6 +78,7 @@ model Trainer2Plan {
   currentRevisionId String @db.Uuid
   lifecycle         String @default("Draft")
   currentWeekIndex  Int @default(0)
+  conclusionActionId String? @db.Uuid
   initialApprovedRevisionId String? @db.Uuid
   tombstonedAt      DateTime? @db.Timestamptz(6)
   @@unique([accountId, id])

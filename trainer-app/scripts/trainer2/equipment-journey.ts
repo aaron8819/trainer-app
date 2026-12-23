@@ -90,12 +90,12 @@ export async function equipmentJourney({ page, base, home, artifact, accountId, 
     await active.getByLabel('Set 1 Actual reps', { exact: true }).fill('10');
     if (i === 0) {
       page.on('dialog', dialog => dialog.accept());
-      const retained = await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage)
+      const retained = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)
         .filter(([key]) => key.startsWith('trainer2-result:'))));
       await page.getByRole('link', { name: 'Back to training', exact: true }).click();
       await page.goto(`${base}/trainer2/dev/executions/${initial.executionId}`);
       await expect(active.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('10');
-      assert.deepEqual(await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage)
+      assert.deepEqual(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)
         .filter(([key]) => key.startsWith('trainer2-result:')))), retained);
       const posts: string[] = [];
       page.on('request', request => {
@@ -105,13 +105,13 @@ export async function equipmentJourney({ page, base, home, artifact, accountId, 
       await page.route('**/api/trainer2/executions/results', route => route.abort());
       await active.getByRole('button', { name: 'Log set', exact: true }).click();
       await expect(active.getByRole('button', { name: 'Retry save', exact: true })).toBeVisible();
-      const pending = await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage)
+      const pending = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)
         .filter(([key]) => key.startsWith('trainer2-result:'))));
       await page.getByRole('link', { name: 'Back to training', exact: true }).click();
       await page.goto(`${base}/trainer2/dev/executions/${initial.executionId}`);
       await page.reload();
       await expect(active.getByRole('button', { name: 'Retry save', exact: true })).toBeVisible();
-      assert.deepEqual(await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage)
+      assert.deepEqual(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)
         .filter(([key]) => key.startsWith('trainer2-result:')))), pending);
       await page.unroute('**/api/trainer2/executions/results');
       await active.getByRole('button', { name: 'Retry save', exact: true }).click();

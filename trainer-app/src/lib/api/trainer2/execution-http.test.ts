@@ -2,7 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { executionHttp } from './execution-http';
 import { InvalidStartSnapshot } from './execution';
-const mocks = vi.hoisted(() => ({ context: vi.fn(), read: vi.fn(), next: vi.fn(), start: vi.fn(), save: vi.fn(), finish: vi.fn(), historical: vi.fn(), discard: vi.fn(), skip: vi.fn(), skipSet: vi.fn(), advance: vi.fn() }));
+const mocks = vi.hoisted(() => ({ context: vi.fn(), read: vi.fn(), next: vi.fn(), start: vi.fn(), save: vi.fn(), finish: vi.fn(), historical: vi.fn(), discard: vi.fn(), skip: vi.fn(), skipSet: vi.fn(), conclude: vi.fn(), advance: vi.fn() }));
+vi.mock('./conclude-plan', () => ({ concludePlan: mocks.conclude }));
 vi.mock('./advance-week',()=>({advanceWeek:mocks.advance}));
 vi.mock('./access', () => ({ requestContext: mocks.context }));
 vi.mock('./skip-set', () => ({ skipSet: mocks.skipSet }));
@@ -51,6 +52,17 @@ describe('execution HTTP boundary', () => {
     const result = await executionHttp(new Request('http://localhost/workout'), 'ReadExecution', randomUUID());
     expect(result.status).toBe(404); expect(sql.mock.calls[0][0][0]).toContain('READ ONLY'); expect(mocks.start).not.toHaveBeenCalled();
     expect(result.headers.get('cache-control')).toBe('private, no-store'); expect(result.headers.get('vary')).toBe('Cookie, Authorization');
+  });
+  it('confirms results without loading historical executions', async () => {
+    const tx = { $executeRaw: vi.fn(), trainer2ExecutionFinish: { findMany: vi.fn() } };
+    const principal = { accountId: 'test' };
+    mocks.context.mockResolvedValue({ db: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) }, principal });
+    const executionId = randomUUID();
+    mocks.read.mockResolvedValue({ executionId, lifecycle: 'Open', results: [] });
+    const result = await executionHttp(new Request('http://localhost/workout?view=results'), 'ReadExecution', executionId);
+    expect(result.status).toBe(200);
+    expect(mocks.read).toHaveBeenCalledWith(tx, principal, executionId);
+    expect(tx.trainer2ExecutionFinish.findMany).not.toHaveBeenCalled();
   });
   it('returns an explicit corrupt snapshot failure without rebuilding', async () => {
     mocks.context.mockResolvedValue({ db: { $transaction: (f: (tx: unknown) => unknown) => f({ $executeRaw: vi.fn() }) }, principal: { accountId: 'test' } }); mocks.read.mockRejectedValue(new InvalidStartSnapshot());

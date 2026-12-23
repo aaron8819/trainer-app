@@ -1,5 +1,6 @@
 'use client';
 
+import { resolveRestSeconds } from '@/lib/engine/trainer2/rest';
 import { studioEnabled } from './studio';
 import { useState } from 'react';
 import { PreviousSets } from './PreviousSets';
@@ -60,7 +61,7 @@ function ExerciseDetails({ position }: { position: WorkoutIntent['positions'][nu
   const { exercise, targets, role } = position;
   const muscles = muscleGroups(exercise);
   const rir = targets[0]?.rir;
-  const rest = targets[0]?.restSeconds;
+  const rest = resolveRestSeconds(role, targets[0]?.restSeconds);
   const catalog = exercise.kind === 'catalogSnapshot' ? exercise : null;
   const recording = catalog && {
     perImplement: catalog.equipment.includes('Dumbbell') ? 'Weight of one dumbbell' : 'Weight per implement',
@@ -79,7 +80,7 @@ function ExerciseDetails({ position }: { position: WorkoutIntent['positions'][nu
     {rir != null && targets.every(t => t.rir === rir) && <>
       <dt>Effort</dt><dd>{rir} {Number(rir) === 1 ? 'rep' : 'reps'} in reserve per set</dd>
     </>}
-    {rest != null && targets.every(t => t.restSeconds === rest) && <>
+    {targets.length > 0 && targets.every(t => resolveRestSeconds(role, t.restSeconds) === rest) && <>
       <dt>Rest</dt><dd>{rest} seconds between sets</dd>
     </>}
     {recording && <><dt>Log</dt><dd>{recording}</dd></>}

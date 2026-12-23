@@ -55,7 +55,7 @@ export function weekVolume(week: BlockWeeks[number], sessions: ReadonlyMap<strin
 function comparableSets(lift: Lift) {
   const planned = lift.sets.filter(s => s.planned);
   const complete = planned.flatMap(({ target, result }) => {
-    if (!result?.reps?.value || result.rir === null || target.rir === null ||
+    if (!result?.reps?.value || result.rirSource !== 'reported' || result.rir === null || target.rir === null ||
         result.reps.basis !== target.reps.basis || !result.measurement ||
         !compatibleCatalogResult(result, lift.position.exercise) ||
         !compatibleLoggingLoad(result.measurement, target, lift.position.exercise)) return [];

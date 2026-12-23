@@ -27,7 +27,7 @@ export function PreviousSets({ position }: { position: WorkoutIntent['positions'
         <th scope="row">{number}</th>
         <td>{result?.measurement ? loadLabel(result.measurement) : '—'}</td>
         <td>{reps ? <>{reps.value}{reps.basis === 'perSide' ? ' per side' : reps.basis === 'alternating' ? ' alternating' : ''}</> : '—'}</td>
-        <td>{result?.rir ?? '—'}</td>
+        <td>{result?.rir ?? '—'}{result?.rir != null && result.rirSource !== 'reported' && ' (unconfirmed)'}</td>
       </tr>;
     })}</tbody>
   </table>;

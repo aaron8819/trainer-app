@@ -6,6 +6,7 @@ import { performedResult } from './set-results';
 export const coachingEvidence = z.object({
   executionId: id,
   assignment: assignmentBinding,
+  previousProgram: z.literal(true).optional(),
   deload: z.boolean().nullable(),
   // Newest first, stopping before the first missing or incompatible occurrence.
   exposures: z.array(z.object({

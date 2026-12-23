@@ -128,7 +128,7 @@ describe('complete canonical catalog integration', () => {
     expect(compatibleLoggingLoad({ ...m, zeroMeaning: 'validZero' }, target, exercise)).toBe(false);
     expect(sameLoggingExercise(exercise, { ...exercise, repBasis: 'total' })).toBe(false);
     expect(sameLoggingExercise(exercise, { ...exercise, catalogFacts: { ...exercise.catalogFacts!, externalZeroMeaning: 'validZero' } })).toBe(false);
-    expect(startingPounds(m)).toBe('50');
+    expect(startingPounds(m)).toBe('49.6');
     expect(m.value).toBe('22.50');
     const assisted = catalogExercise(catalog.find(e => e.id === 't2:machine-assisted-pull-up')!);
     expect(compatibleLoggingLoad({ kind: 'addedLoad', value: '10', unit: 'lb', convention: 'addedExternal', zeroMeaning: 'noAddedLoad' }, target, assisted)).toBe(false);

@@ -14,7 +14,7 @@ const response = (v: unknown, status = 200) => new Response(JSON.stringify(v), {
 const accepted = (body: string, version = 1) => { const c = resultMutationCommand.parse(JSON.parse(body)); return {
   replayed: false, outcomeCursor: '1', outcome: { status: 'Accepted', actionId: c.actionId, commandType: c.commandType,
     acceptedSequence: '1', result: { ...c.target, version, performedSetId: saved.performedSetId } } }; };
-beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('crypto', webcrypto); });
+beforeEach(() => { sessionStorage.clear(); localStorage.clear(); vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Explicit prescription load prefill', () => {
@@ -145,7 +145,7 @@ describe('Explicit prescription load prefill', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log set' })); await screen.findByText('Saved');
     expect(JSON.parse(submitted).intent.result.measurement).toEqual({ ...external, value: '25', unit: 'lb' });
   });
-  it.each(cases.filter(c => c.measurement.unit === 'kg' && !['0.000001', '999999999'].includes(c.measurement.value)))('keeps the existing nearest-five history suggestion for $id $measurement.value', async ({ id, measurement }) => {
+  it.each(cases.filter(c => c.measurement.unit === 'kg' && !['0.000001', '999999999'].includes(c.measurement.value)))('preserves compatible historical kg for $id $measurement.value', async ({ id, measurement, display }) => {
     const exercise = catalogExercise(catalog.find(e => e.id === id)!);
     if (exercise.kind !== 'catalogSnapshot') throw new Error('Expected catalog snapshot');
     const prescription = { id: props.targetId, classification: 'working' as const, required: true,
@@ -156,10 +156,10 @@ describe('Explicit prescription load prefill', () => {
     render(<SetResultRow {...props} activePanel sessionAdded exercise={exercise} prescription={prescription} firstSetLoad={historical}
       refresh={async () => [{ ...saved, actionId: JSON.parse(submitted).actionId, result: JSON.parse(submitted).intent.result }]} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Log set' })).toBeEnabled());
-    const value = measurement.value === '0.00' ? '0' : '20';
+    const value = display;
     expect(screen.getByLabelText('Set 1 Actual load', { exact: true })).toHaveValue(value);
     fireEvent.click(screen.getByRole('button', { name: 'Log set' })); await screen.findByText('Saved');
-    expect(JSON.parse(submitted).intent.result.measurement).toEqual({ ...measurement, value, unit: 'lb' });
+    expect(JSON.parse(submitted).intent.result.measurement).toEqual(measurement);
   });
   it.each(['t2:push-up', 't2:bodyweight-nordic-hamstring-curl',
     't2:bodyweight-45-degree-back-extension', 't2:bodyweight-glute-bridge'])(
@@ -202,7 +202,7 @@ it('records newly qualified per-side dumbbell work with its captured policy and 
   fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
   await screen.findByText('Saved');
   expect(JSON.parse(submitted).intent.result).toEqual({ reps: { value: 8, basis: 'perSide' },
-    measurement: { kind: 'externalLoad', value: '25', unit: 'lb', convention: 'perImplement', zeroMeaning: 'notAllowed' }, rir: '2' });
+    measurement: { kind: 'externalLoad', value: '25', unit: 'lb', convention: 'perImplement', zeroMeaning: 'notAllowed' }, rir: '2', rirSource: 'inherited' });
 });
 describe('Performed result input and recovery', () => {
   it('recovers a transient save without manual retry or a new action and advances once', async () => {
@@ -270,7 +270,7 @@ describe('Performed result input and recovery', () => {
     render(<SetResultRow {...props} refresh={refresh} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Retry save' }));
     await screen.findByText('Saved'); expect(fetch.mock.calls[1][1].body).toBe(body); expect(refresh).toHaveBeenCalledTimes(1);
-    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.length).toBe(0);
   });
   it('retains the old command and ignores a valid late success after switching executions', async () => {
     let finish!: (v: Response) => void;
@@ -281,7 +281,7 @@ describe('Performed result input and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Record set' })); const body = fetch.mock.calls[0][1].body;
     view.rerender(<SetResultRow key="second" {...props} executionId={randomUUID()} refresh={refresh} />);
     finish(response(accepted(body))); await waitFor(() => expect(screen.getByText('Not recorded')).toBeInTheDocument());
-    expect(refresh).not.toHaveBeenCalled(); expect(sessionStorage.length).toBe(1);
+    expect(refresh).not.toHaveBeenCalled(); expect(localStorage.length).toBe(1);
   });
 });
 
@@ -302,7 +302,7 @@ describe('Historical corrections', () => {
     expect(screen.queryByLabelText('Set 1 correction reason')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Clear erroneous result' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(fetch).not.toHaveBeenCalled(); expect(sessionStorage.length).toBe(0);
+    expect(fetch).not.toHaveBeenCalled(); expect(localStorage.length).toBe(0);
     expect(screen.getByText('Result history').closest('details')?.open).toBe(false);
     expect(screen.getByText(/Acknowledged at finish/)).toBeInTheDocument();
   });
@@ -383,12 +383,12 @@ it('keeps compact catalog suggestions unrecorded and uses pounds without a picke
   expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('');
   expect(screen.queryByLabelText('Set 1 load unit')).toBeNull();
   expect(screen.getByLabelText('Set 1 actual load type')).toHaveValue('externalLoad');
-  expect(fetch).not.toHaveBeenCalled(); expect(sessionStorage.length).toBe(0);
+  expect(fetch).not.toHaveBeenCalled(); expect(localStorage.length).toBe(0);
   expect(blocked).toHaveBeenLastCalledWith(props.targetId, false);
   fireEvent.change(screen.getByLabelText('Set 1 Actual reps'), { target: { value: '0' } });
   expect(screen.getByRole('button', { name: 'Record set' })).toBeEnabled();
   expect(blocked).toHaveBeenLastCalledWith(props.targetId, 'draft');
-  expect(JSON.parse(sessionStorage.getItem(`trainer2-result:${props.accountId}:${props.executionId}:${props.targetId}`)!).form.reps).toBe('0');
+  expect(JSON.parse(localStorage.getItem(`trainer2-result:${props.accountId}:${props.executionId}:${props.targetId}`)!).form.reps).toBe('0');
 });
 it('uses compact load steps while allowing exact decimal entry', async () => {
   const position = createHypertrophyPlan().occurrences[0].positions[0];
@@ -465,7 +465,7 @@ describe('Pounds and stable logging suggestions', () => {
     expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('');
     expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('');
     expect(screen.getByRole('button', { name: '2 RIR' })).toHaveAttribute('aria-pressed', 'true');
-    view.unmount(); sessionStorage.clear();
+    view.unmount(); sessionStorage.clear(); localStorage.clear();
     render(<SetResultRow {...ui} preceding={[{ ...saved, result: { ...result, measurement: { ...prescription.measurement, convention: 'perImplement' } } }]} refresh={vi.fn()} />);
     expect(await screen.findByLabelText('Set 1 Actual load')).toHaveValue('44.09');
     expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('8');
@@ -480,7 +480,7 @@ describe('Pounds and stable logging suggestions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update set' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse(fetch.mock.calls[0][1].body).intent.result.measurement).toEqual(kg.result.measurement);
-    view.unmount(); sessionStorage.clear();
+    view.unmount(); sessionStorage.clear(); localStorage.clear();
     render(<SetResultRow {...ui} prescription={{ ...prescription, reps: { ...prescription.reps, max: 12 }, measurement: null }} refresh={vi.fn()} />);
     expect(await screen.findByLabelText('Set 1 Actual load')).toHaveValue('');
     expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('');
@@ -524,9 +524,9 @@ describe('Logger correction regressions', () => {
     expect(status).not.toHaveTextContent(/^$/);
     expect(status).toHaveAttribute('tabindex', '0');
   });
-  it('rounds only initial suggestions, including positive ties and zero', () => {
-    expect(startingPounds(m)).toBe('130');
-    expect(startingPounds({ ...m, value: '132.5', unit: 'lb' })).toBe('135');
+  it('converts kg and preserves fractional lb suggestions and zero', () => {
+    expect(startingPounds(m)).toBe('132.28');
+    expect(startingPounds({ ...m, value: '132.5', unit: 'lb' })).toBe('132.5');
     expect(startingPounds({ ...m, value: '0' })).toBe('0');
     expect(startingPounds({ kind: 'bodyweight', convention: 'bodyweightOnly' })).toBeNull();
     expect(sameLoggingExercise(p.exercise, { kind: 'authoredDescription', name: p.exercise.name, variation: '' })).toBe(false);
@@ -565,7 +565,7 @@ describe('Logger correction regressions', () => {
     const view = render(<SetResultRow {...ui} activePanel prescription={prescription}
       firstSetLoad={prior} />);
     await screen.findByRole('button', { name: 'Log set' });
-    expect(screen.getByText(/Suggested starting load:/)).toHaveTextContent('135 lb');
+    expect(screen.getByText(/Suggested starting load:/)).toHaveTextContent('137.125 lb');
     expect(screen.getByText(/Suggested starting load:/)).toHaveTextContent('Last time');
     const input = screen.getByLabelText('Set 1 Actual load');
     expect(input).toHaveAccessibleDescription(/Suggested starting load/);
@@ -595,7 +595,7 @@ describe('Logger correction regressions', () => {
     await screen.findByRole('button', { name: 'Log set' });
     expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('132.28');
     view.rerender(<SetResultRow {...ui} prescription={{ ...target, measurement: null, reps: { ...target.reps, max: 10 } }} firstSetLoad={prior} />);
-    expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('135');
+    expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('137.125');
     expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('');
     expect(screen.getByRole('button', { name: '3 RIR' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Clear weight' }));
@@ -660,7 +660,7 @@ describe('Logger correction regressions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log set' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse(fetch.mock.calls[0][1].body).expected.skipActionId).toBe(skipped.actionId);
-    view.unmount(); sessionStorage.clear(); render(<SetResultRow {...ui} saved={saved} />);
+    view.unmount(); sessionStorage.clear(); localStorage.clear(); render(<SetResultRow {...ui} saved={saved} />);
     expect(screen.queryByRole('button', { name: 'Skip set' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Return to active set' })).toBeVisible();
   });

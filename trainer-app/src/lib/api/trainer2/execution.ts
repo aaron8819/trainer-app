@@ -139,15 +139,17 @@ export async function readNextWorkout(tx: DB, principal: ServerPrincipal, planId
   const { plan, revision, intent: originalIntent } = await activeSource(tx, principal.accountId, planId, true);
   const amendments = await readPlanAmendments(tx, principal.accountId, planId);
   const intent = { ...originalIntent, occurrences: originalIntent.occurrences.map(o => amendedOccurrence(o, amendments.contents)) };
-  const open = await tx.trainer2Execution.findFirst({ where: { accountId: principal.accountId, lifecycle: 'Open' } });
+  const open = await tx.trainer2Execution.findFirst({ where: { accountId: principal.accountId, planId, lifecycle: 'Open' } });
   const resolution = await readOccurrenceResolution(tx, principal.accountId, planId);
   const state = await tx.trainer2AccountTrainingState.findUniqueOrThrow({ where: { accountId: principal.accountId } });
   const started = await tx.trainer2Execution.findMany({ where: { accountId: principal.accountId, planId }, select: { occurrenceId: true } });
-  const candidates = plan.lifecycle === 'Active' ? pendingBackExtensionPositions(intent, new Set([...resolution.resolvedIds, ...started.map(e => e.occurrenceId)])) : [];
+  const unavailable = new Set([...resolution.resolvedIds, ...started.map(e => e.occurrenceId)]);
+  const amendableIds = plan.lifecycle === 'Active' ? intent.occurrences.filter(o => !unavailable.has(o.id)).map(o => o.id) : [];
+  const candidates = plan.lifecycle === 'Active' ? pendingBackExtensionPositions(intent, unavailable) : [];
   const weeks = authoredWeeks(intent.occurrences), week = weeks[plan.currentWeekIndex];
   if (!week) throw new InvalidStartSnapshot();
   const eligible = eligibleCurrentWeekOccurrences(intent.occurrences, resolution.resolvedIds, plan.currentWeekIndex);
-  return { amendment: amendments.binding, effectiveOccurrences: intent.occurrences, amendmentCandidates: candidates, accountId: principal.accountId, planId, revisionId: revision.id, acceptedSequence: state.acceptedSequence.toString(),
+  return { amendableIds, amendment: amendments.binding, effectiveOccurrences: intent.occurrences, amendmentCandidates: candidates, accountId: principal.accountId, planId, revisionId: revision.id, acceptedSequence: state.acceptedSequence.toString(),
     week: { index: plan.currentWeekIndex, firstOccurrenceId: week[0].id, occurrenceIds: week.map(o => o.id),
       ready: week.every(o => resolution.resolvedIds.has(o.id)),
       final: plan.currentWeekIndex === weeks.length - 1 },

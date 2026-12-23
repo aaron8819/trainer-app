@@ -23,7 +23,7 @@ export function openingReference(session: ReturnType<typeof summarizeSession>, f
     focus.exercise.loadKind === measurement.kind && focus.exercise.convention === measurement.convention;
   if (!legacyPositive && !compatibleLoggingLoad(measurement, target, focus.exercise)) return null;
   const load = loadLabel(result.measurement);
-  return { load, reps: result.reps.value, rir: result.rir };
+  return { load, reps: result.reps.value, rir: result.rirSource === 'reported' ? result.rir : null };
 }
 
 const PreviousSession = createContext<ExecutionRead | null | undefined>(undefined);

@@ -16,7 +16,7 @@ function session(week: number, reps = 8) {
     initial: { occurrence, positions: [{ id: 'p', sourcePositionId: position.id,
       targets: position.targets.map((t, i) => ({ id: 't' + i, sourceTargetId: t.id })) }] },
     results: position.targets.map((t, i) => ({ targetId: 't' + i, version: 2,
-      result: { reps: { basis: t.reps.basis, value: reps }, rir: '3',
+      result: { reps: { basis: t.reps.basis, value: reps }, rirSource: 'reported' as const, rir: '3',
         measurement: { kind: 'externalLoad', convention: 'barbellTotal', zeroMeaning, value: '135', unit: 'lb' } } })),
   } as unknown as ExecutionRead);
 }

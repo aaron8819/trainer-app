@@ -1,5 +1,6 @@
 'use client';
 
+import { readResultDraft, replaceResultDraft } from './result-storage';
 import { studioEnabled } from './studio';
 import { studioKey } from './studio-preferences';
 import { exerciseTitle } from './exercise-title';
@@ -100,8 +101,8 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
       const authorized = JSON.parse(sessionStorage.getItem(discardKey) ?? '{}') as Record<string, string>;
       for (const target of owned.targets) {
         const draftKey = `trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`;
-        const raw = sessionStorage.getItem(draftKey);
-        if (raw && raw === authorized[draftKey] && !JSON.parse(raw).pending) sessionStorage.removeItem(draftKey);
+        const raw = readResultDraft(draftKey);
+        if (raw && raw === authorized[draftKey] && !JSON.parse(raw).pending) replaceResultDraft(draftKey, raw, null);
       }
       sessionStorage.removeItem(discardKey);
       sessionStorage.removeItem(key); setPending(null); close(); onChanged();
@@ -116,7 +117,7 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
     let edited = false;
     const authorized: Record<string, string> = {};
     try { for (const target of owned.targets) {
-      const raw = sessionStorage.getItem(`trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`);
+      const raw = readResultDraft(`trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`);
       if (raw) { const draft = JSON.parse(raw); if (draft.pending) { setMessage('Resolve the pending set save or skip before swapping.'); return; } edited = true; authorized[`trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`] = raw; }
     } } catch { setMessage('Retained input could not be checked. Reload before swapping.'); return; }
     if (edited && !window.confirm('Discard this exercise’s unsaved input and swap?')) return;
@@ -132,7 +133,7 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
       try { prefer(localStorage.getItem(preference) ?? ''); } catch { prefer(''); }
     }
     try { for (const target of owned.targets) {
-      const raw = sessionStorage.getItem(`trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`);
+      const raw = readResultDraft(`trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`);
       if (raw && JSON.parse(raw).pending) { setMessage('Resolve the pending set save or skip before swapping.'); return; }
     } } catch { setMessage('Retained input could not be checked. Reload before swapping.'); return; }
     setOpen(true); setMessage('');

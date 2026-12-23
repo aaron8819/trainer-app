@@ -17,7 +17,7 @@ vi.mock('./execution', () => ({
   },
 }));
 
-async function fixture(gap = false) {
+async function fixture(gap = false, previousProgram = false) {
   const doc = createHypertrophyPlan();
   const hash = integrityHash(canonicalJson(doc));
   const principal = { accountId: 'owner', sessionId: randomUUID() };
@@ -32,7 +32,7 @@ async function fixture(gap = false) {
     const targets = p.targets.slice(0, 2).map(t => ({ id: randomUUID(), sourceTargetId: t.id }));
     p.targets = p.targets.slice(0, 2).map(t => ({ ...t, required: true, classification: 'working',
       reps: { min: 8, max: 12, basis: 'total' }, rir: '2', measurement: null }));
-    const result: PerformedResult = { reps: { value: 12, basis: 'total' }, rir: '2',
+    const result: PerformedResult = { reps: { value: 12, basis: 'total' }, rirSource: 'reported' as const, rir: '2',
       measurement: { kind: 'externalLoad', convention: 'barbellTotal', unit: 'lb', zeroMeaning: 'validZero', value: '100' } };
     return { executionId: randomUUID(), lifecycle: week === 2 ? 'Open' : 'Finished', contentHash: hash,
       finish: week === 2 ? null : { finishedAt: new Date(2026, 0, week * 7 + 2).toISOString() },
@@ -42,13 +42,23 @@ async function fixture(gap = false) {
     } as unknown as ExecutionRead;
   });
   const current = workouts[2];
+  if (previousProgram) {
+    current.initial.planId = randomUUID();
+    current.initial.revisionId = randomUUID();
+    current.initial.occurrence.id = doc.occurrences[0].id;
+    current.initial.occurrence.stageId = doc.stages[0].id;
+    current.initial.occurrence.positions[0].sourceKey = randomUUID();
+  }
   read.mockReset().mockImplementation((_tx, _owner, id) => workouts.find(w => w.executionId === id));
   const findMany = vi.fn().mockResolvedValue(workouts.slice(0, gap ? 1 : 2)
     .map(w => ({ id: w.executionId, occurrenceId: w.initial.occurrence.id })));
-  const tx = { trainer2PlanRevision: { findFirst: async () => ({ document: doc, contentHash: hash }) },
+  const finishes = workouts.slice(0, gap ? 1 : 2).map(w => ({ planId, revisionId, occurrenceId: w.initial.occurrence.id, executionId: w.executionId }));
+  const tx = { trainer2Plan: { findFirst: async () => ({ id: planId }) },
+    trainer2ExecutionFinish: { findFirst: async () => ({ ...finishes[0], occurrenceId: doc.occurrences[4].id }), findMany: async () => finishes },
+    trainer2PlanRevision: { findFirst: async () => ({ document: doc, contentHash: hash }) },
     trainer2Execution: { findMany } } as unknown as Prisma.TransactionClient;
   const response = await readCoachingEvidence(tx, principal, current.executionId, current.initial.positions[0].id);
-  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ accountId: 'owner', planId, revisionId }) }));
+  if (!previousProgram) expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ accountId: 'owner', planId, revisionId }) }));
   const evidence = coachingEvidence.parse(response);
   return { current, evidence, goal: () => coachingGoal(current, evidence, 5) };
 }
@@ -76,6 +86,11 @@ it('honors deloads, unknown effort, changed targets and mixed loads', async () =
   evidence.deload = true;
   expect(goal()?.title).toBe('Deload');
   evidence.deload = false;
+  delete set.result!.rirSource;
+  expect(goal()?.title).toBe('Set a baseline');
+  set.result!.rirSource = 'inherited';
+  expect(goal()?.title).toBe('Set a baseline');
+  set.result!.rirSource = 'reported';
   set.result!.rir = null;
   expect(goal()?.title).toBe('Set a baseline');
   set.result!.rir = '1';
@@ -111,4 +126,18 @@ it('breaks progression when a prescribed load or rest changed despite identical 
   set.target.measurement = null;
   set.target.restSeconds = '300';
   expect(goal()?.title).toBe('Set a baseline');
+});
+
+it('requires two uninterrupted compatible exposures before carrying progression to a new block', async () => {
+  const { evidence, goal } = await fixture(false, true);
+  expect(evidence.previousProgram).toBe(true);
+  expect(goal()?.increment).toBe('applied');
+  evidence.exposures[1].sets[0].result!.rirSource = 'inherited';
+  expect(goal()?.title).toBe('Set a baseline');
+  evidence.exposures[1].sets[0].result!.rirSource = 'reported';
+  evidence.exposures[1].sets[0].result!.measurement = { kind: 'bodyweight', convention: 'bodyweightOnly' };
+  expect(goal()?.title).toBe('Set a baseline');
+  evidence.deload = true;
+  expect(goal()?.title).toBe('Deload');
+  expect((await fixture(true, true)).goal()?.title).toBe('Set a baseline');
 });

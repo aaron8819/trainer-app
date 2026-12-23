@@ -114,7 +114,7 @@ describe('builder save recovery', () => {
     await screen.findByRole('heading', { name: 'Saved plan checks passed' });
     expect(screen.getByRole('button', { name: 'Activate plan' })).toBeDisabled();
     expect(screen.getByRole('note')).toHaveTextContent('Another plan is active');
-    expect(screen.getByRole('link', { name: 'View current plan' })).toHaveAttribute('href', `/trainer2/dev/drafts?planId=${current.planId}`);
+    expect(screen.getByRole('link', { name: 'View current plan' })).toHaveAttribute('href', `/trainer2/dev/drafts?planId=${current.planId}&view=program`);
   });
   it('shows current completed lifecycle when reopening an activated plan', async () => {
     const s = state();

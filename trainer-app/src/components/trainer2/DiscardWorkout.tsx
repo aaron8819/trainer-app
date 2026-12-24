@@ -1,6 +1,7 @@
 'use client';
+import { CommandRecovery } from './DraftRecovery';
 import { readResultDraft } from './result-storage';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { reviewedResults } from '@/lib/trainer2-contracts/workout-finish';
 import { discardExecutionCommand, discardResponse, type DiscardExecutionCommand } from '@/lib/trainer2-contracts/discard-execution';
@@ -20,18 +21,22 @@ export function DiscardWorkout({ execution, ownershipEpoch, blocked, refresh, ch
   useEffect(() => { if (review) cancel.current?.focus(); else if (wasReview.current) trigger.current?.focus(); wasReview.current = !!review; }, [review]);
   const alive = useRef(false), flight = useRef(false);
   const accountId = execution.initial.accountId, executionId = execution.executionId;
+  const recover = useContext(CommandRecovery);
   const key = `trainer2-discard:${accountId}:${executionId}`;
   useEffect(() => {
     alive.current = true;
     try {
       const raw = readResultDraft(key);
-      if (raw) {
+      if (raw !== null) {
         const command = discardExecutionCommand.parse(JSON.parse(raw));
         if (command.originatingAccountId !== accountId || command.target.executionId !== executionId || command.target.occurrenceId !== execution.initial.occurrence.id) throw new Error('Wrong discard');
         setPending(command); onLock(true); setMessage('Discard could not be confirmed. Check discard again to recover the original request.');
       }
       setReady(true);
-    } catch { onLock(true); setMessage('The retained discard request could not be read. Recover browser storage before discarding.'); }
+    } catch {
+      recover?.({ storageKey: key, request: 'discard request' });
+      onLock(true); setMessage('The retained discard request could not be read. Recover browser storage before discarding.');
+    }
     return () => { alive.current = false; };
     // This component is keyed by account and execution.
     // eslint-disable-next-line react-hooks/exhaustive-deps

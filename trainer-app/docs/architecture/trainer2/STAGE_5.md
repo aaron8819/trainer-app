@@ -11,6 +11,8 @@ Production remains on hold. Local branch `codex/stage-5` extends `fc426cd4c1cfad
 
 ## Evidence contract
 
+If Start, Finish, Discard, a swap or an addition cannot be read, the workout shows the retained device and tab copies. Copy any needed values, discard only the damaged copy and check the reloaded workout before proceeding. Reload fetches the current workout or program from the server. A remaining valid request can be checked with its original action ID. No request is submitted by discarding a copy.
+
 Authenticated GET /api/trainer2/evidence uses the existing reader and a read-only repeatable-read transaction. Supply mode=latest for up to twenty finished workouts plus current program coverage, repeated id parameters for a fixed selection of up to twenty, or plan for one schedule. Empty selection reads constraints. The server checks the account, immutable snapshots, revision and amendment digests. History reads use pages of five. Schedules show all occurrences for represented plans. Only selected sessions contain detailed performance. A finished session can include missing sets. Pending days are not missed sessions. A historical selection fixes membership and still checks for corrections. Latest also checks the accepted sequence. Single-workout reviews check the individual result versions. Imported interpretations remain advisory.
 
 ## Reproduce on Windows
@@ -35,5 +37,16 @@ Use the [private device setup](STAGE_3_IPHONE.md) with this checkout. Record can
 2. Pause writers, drain requests and reconcile pending actions. Take a full authorized backup, record checksum and restore into a separate target with roles, access policies and external identity configuration verified. Check legacy and Trainer2 data and acceptance invariants. Confirm the rollback owner and switch procedure.
 3. Under approved maintenance apply the three [Stage 3 migrations](STAGE_3_READINESS.md) in chronological order and then 20261224000000_trainer2_compose_substitutions. Verify schema, function definitions, privileges and history before enabling the matching application. Check authenticated and denied reads, resume writes only under approval and monitor errors and result counts.
 4. Before new writes, switch to the verified prior application and restored pre-change target if needed. After new writes, pause again, preserve the current database, reconcile every intervening action and prefer a forward fix. Never overwrite newer results or assume an older binary accepts new commands.
+
+### Managed trigger privileges
+
+During the approved maintenance window, exclude other DDL writers through migration and privilege verification. Immediately after migration, run this separately approved owner operation on the verified target. Keep application writes paused.
+
+```sql
+REVOKE EXECUTE ON FUNCTION public.trainer2_conclusion_seal()
+FROM PUBLIC, anon, authenticated, service_role;
+```
+
+Require only owner privileges on this invoker function. Verify effective EXECUTE is false for all three API roles and all three Trainer2 roles. Check that its only trigger is the enabled, initially deferred constraint trigger on public."Trainer2Plan". The draft runtime needs SELECT on the matching outcome through RLS. Stop if any check fails. Do not replay the fresh-role provisioning script. On disposable PostgreSQL verify a valid conclusion commits and forcing the named constraint without the outcome raises TRAINER2_CONCLUSION_OUTCOME.
 
 Defer global offline sync, removal of legacy commands, broad UI changes, years-scale profiling and cross-device profile synchronization. [Dotty feasibility](STAGE_5_DOTTY.md) is separate from release.

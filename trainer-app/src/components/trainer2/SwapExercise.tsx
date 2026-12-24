@@ -1,11 +1,12 @@
 'use client';
+import { CommandRecovery } from './DraftRecovery';
 
 import { readResultDraft, replaceResultDraft } from './result-storage';
 import { studioEnabled } from './studio';
 import { studioKey } from './studio-preferences';
 import { exerciseTitle } from './exercise-title';
 import { executionPositions, originalPositions } from '@/lib/engine/trainer2/execution-targets';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { swapExerciseCommand, swapPreview, swapResponse, type SwapExerciseCommand } from '@/lib/trainer2-contracts/exercise-swap';
 import { currentAssignment, swapEligible, effectiveOccurrence } from '@/lib/engine/trainer2/exercise-swap';
@@ -25,6 +26,7 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
   const [preview, setPreview] = useState<ReturnType<typeof swapPreview.parse> | null>(null);
   const [pending, setPending] = useState<SwapExerciseCommand | null>(null), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const dialog = useRef<HTMLDialogElement>(null), trigger = useRef<HTMLButtonElement>(null), alive = useRef(true), request = useRef(0), flight = useRef(false);
+  const recover = useContext(CommandRecovery);
   const key = `trainer2-swap:${execution.initial.accountId}:${execution.executionId}:${positionId}`;
   const discardKey = `${key}:discard`;
   const [unreadablePending, setUnreadablePending] = useState(false);
@@ -51,11 +53,14 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
     preview.content.exercise : undefined;
   useEffect(() => {
     alive.current = true;
-    try { const raw = readResultDraft(key); if (raw) {
+    try { const raw = readResultDraft(key); if (raw !== null) {
       const saved = swapExerciseCommand.parse(JSON.parse(raw));
       if (saved.originatingAccountId !== execution.initial.accountId || saved.target.executionId !== execution.executionId || saved.target.positionId !== positionId) throw new Error('Invalid pending swap');
       setPending(saved); setMessage('Exercise change could not be confirmed. Check again.');
-    } } catch { setUnreadablePending(true); setMessage('The retained exercise change could not be read. Reload to recover it.'); }
+    } } catch {
+      recover?.({ storageKey: key, request: 'exercise change' });
+      setUnreadablePending(true); setMessage('The retained exercise change could not be read. Reload to recover it.');
+    }
     return () => { alive.current = false; };
     // Identity scopes this controller; retained exact envelopes survive reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,7 +103,15 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
       if (!alive.current) return;
       if (!latest.swaps?.some(s => s.actionId === command.actionId && s.positionId === positionId && s.version === outcome.result.version && s.contentHash === outcome.result.contentHash)) throw new Error('Unconfirmed change');
       // Confirmation authorizes only the exact input reviewed then. Later edits survive recovery.
-      const authorized = JSON.parse(readResultDraft(discardKey) ?? '{}') as Record<string, string>;
+      let authorized: Record<string, string>;
+      try {
+        authorized = JSON.parse(readResultDraft(discardKey) ?? '{}');
+        if (!authorized || typeof authorized !== 'object' || Array.isArray(authorized) ||
+            Object.values(authorized).some(raw => typeof raw !== 'string')) throw new Error('Invalid entry list');
+      } catch {
+        recover?.({ storageKey: discardKey, request: 'swap input list' });
+        return;
+      }
       for (const target of owned.targets) {
         const draftKey = `trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`;
         const raw = readResultDraft(draftKey);

@@ -1,6 +1,10 @@
-import { useState } from 'react';
+import { createContext, useState } from 'react';
 
-export function DraftRecovery({ storageKey }: { storageKey: string }) {
+export type UnreadableCommand = { storageKey: string; request: string };
+// A locked controller may be mounted inside an inactive exercise or a closed menu.
+export const CommandRecovery = createContext<((command: UnreadableCommand) => void) | null>(null);
+
+export function DraftRecovery({ storageKey, request = 'result request' }: { storageKey: string; request?: string }) {
   const [error, setError] = useState('');
   const [copies] = useState(() => {
     try {
@@ -11,8 +15,10 @@ export function DraftRecovery({ storageKey }: { storageKey: string }) {
     } catch { return []; }
   });
   return <section role="alert">
-    <p>The retained result request could not be read. Copy any values you need before discarding a copy.
-      An interrupted save may already be confirmed. Discarding local input leaves server results intact.</p>
+    <p>The retained {request} could not be read. Copy any values you need before discarding a copy.
+      This action may already have succeeded. Discarding a local copy leaves server results intact.
+      Check the reloaded workout before trying again.</p>
+    {copies.length === 0 && <p>Browser storage is unavailable or has changed. Enable storage and reload.</p>}
     {copies.map(({ storage, raw, label }) => <div key={label}>
       <textarea readOnly aria-label={'Retained ' + label + ' input'} value={raw} className="w-full" />
       <button type="button" className="min-h-11 underline" onClick={() => {

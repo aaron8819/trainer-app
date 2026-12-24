@@ -145,7 +145,7 @@ export async function equipmentJourney({ page, base, home, artifact, accountId, 
   assert.equal(enriched!.firstSetLoads!.length, 4); assert.equal(enriched!.previous!.length, 4);
   assert(enriched!.initial.occurrence.positions.every(p => p.targets[0].measurement === null));
   await page.goto(`${base}/trainer2/dev/executions/${later.executionId}`);
-  await expect(active.getByLabel('Set 1 Actual load', { exact: true })).toHaveValue('0');
+  await expect(active.getByLabel('Set 1 Actual load', { exact: true })).toHaveValue(/^0(?:\.0+)?$/);
   await active.getByRole('button', { name: 'History', exact: true }).click();
   const history = page.getByRole('dialog', { name: 'Exercise history' });
   await expect(history).toContainText('105 lb'); await expect(history).toContainText('total machine plates added');

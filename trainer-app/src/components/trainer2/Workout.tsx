@@ -1,6 +1,7 @@
 'use client';
 
 import { readResultDraft } from './result-storage';
+import { CommandRecovery, DraftRecovery, type UnreadableCommand } from './DraftRecovery';
 import { ConcludePlan } from './ConcludePlan';
 import { StudioIcon } from './StudioIcon';
 import Link from 'next/link';
@@ -124,6 +125,7 @@ function OwnedWorkout({ accountId, ownershipEpoch, planId, executionId, onPlanCo
   const [execution, setExecution] = useState<ExecutionRead | null>(null);
   useTrainer2Destination(execution?.initial.planId ?? planId, false, execution?.lifecycle === 'Open');
   const [pending, setPending] = useState<StartOccurrenceCommand | null>(null);
+  const [recovery, setRecovery] = useState<UnreadableCommand | null>(null);
   const [busy, setBusy] = useState(false), [skipLocked, setSkipLocked] = useState(true);
   const [message, setMessage] = useState('Loading workout…');
   const [advanceLocked, setAdvanceLocked] = useState(true);
@@ -183,13 +185,13 @@ function OwnedWorkout({ accountId, ownershipEpoch, planId, executionId, onPlanCo
     const token = ++generation.current;
     try {
       const stored = planId && readResultDraft(storageKey);
-      if (stored) {
+      if (planId && stored != null) {
         const command = startOccurrenceCommand.parse(JSON.parse(stored));
         if (command.originatingAccountId !== accountId || command.target.planId !== planId) throw new Error('Invalid pending request');
         setPending(command); setMessage('Start could not be confirmed. Check again to recover the original request.');
         void load(token);
       } else void load(token);
-    } catch { setFailed(true); setMessage('The saved start request could not be read. Reload to recover it.'); }
+    } catch { setRecovery({ storageKey, request: 'start request' }); }
     // This is a request counter, not a DOM ref; invalidate the latest read on unmount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => { ++generation.current; };
@@ -233,12 +235,14 @@ function OwnedWorkout({ accountId, ownershipEpoch, planId, executionId, onPlanCo
   const lastSkipped = next?.occurrences.filter(o => o.status === 'Skipped').at(-1);
   const effectiveDocument = document && next?.effectiveOccurrences ? { ...document, occurrences: next.effectiveOccurrences } : document;
   const selectedWorkout = effectiveDocument?.occurrences.find(o => o.id === selectedId) ?? (next?.occurrence?.id === selectedId ? next.occurrence : null);
+  if (recovery) return <DraftRecovery {...recovery} />;
   if (document && !next && !executionId && !pending) return <TrainingHomeLoading
     name={document.name} today={!studioView} program={program} error={failed ? message : undefined}
     onRetry={() => void load()} />;
-  return <div className="space-y-4">{next && !executionId && <PendingExerciseAmendment program={program} key={`amendment:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch} onLock={setAmendmentLocked} refresh={async () => { const result = await load(); if (!result || !("occurrences" in result)) throw new Error("Read failed"); return result; }} />}{finishedMessage && <p role="status" className="rounded-xl bg-teal-100 p-4 text-teal-950">Workout finished. <a className="underline" href={url(finishedMessage)}>View saved results</a></p>}{message && (!document || !next || executionId || program) && <p role="status">{message}</p>}
-    {pending && (!document || !next || executionId || program) && <button className={control} disabled={busy} onClick={() => void submit(pending)}>Check again</button>}
-    {failed && !pending && (!document || !next || executionId || program) && <button className={control} onClick={() => void load()}>Reload workout</button>}
+  return <CommandRecovery.Provider value={setRecovery}>
+    <div className="space-y-4">{next && !executionId && <PendingExerciseAmendment program={program} key={`amendment:${accountId}:${next.planId}`} next={next} ownershipEpoch={ownershipEpoch} onLock={setAmendmentLocked} refresh={async () => { const result = await load(); if (!result || !("occurrences" in result)) throw new Error("Read failed"); return result; }} />}{finishedMessage && <p role="status" className="rounded-xl bg-teal-100 p-4 text-teal-950">Workout finished. <a className="underline" href={url(finishedMessage)}>View saved results</a></p>}{message && (!document || !next || executionId || program) && <p role="status">{message}</p>}
+    {pending && next && (!document || executionId || program) && <button className={control} disabled={busy} onClick={() => void submit(pending)}>Check again</button>}
+    {failed && (!pending || !next) && (!document || !next || executionId || program) && <button className={control} onClick={() => void load()}>Reload workout</button>}
     {execution && <section className={logger.screen} data-studio={studioEnabled || undefined}>
       {v6Shell && execution.lifecycle === 'Finished' && <SessionReview execution={execution} />}
       {(!studioEnabled || execution.lifecycle !== 'Open') && <>{!(v6Shell && execution.lifecycle === 'Finished') && <h2 className="text-xl font-semibold">{execution.lifecycle === 'Discarded' ? 'Workout attempt discarded' : execution.lifecycle === 'Finished' ? 'Workout finished' : execution.initial.occurrence.name}</h2>}
@@ -369,5 +373,5 @@ function OwnedWorkout({ accountId, ownershipEpoch, planId, executionId, onPlanCo
       <ConcludePlan key={next.acceptedSequence} next={next} ownershipEpoch={ownershipEpoch} /></>}
     {lastSkipped && !program && !execution && <p className="sr-only">Skipped: {lastSkipped.name}, {lastSkipped.stageName}.</p>}
 
-  </div>;
+  </div></CommandRecovery.Provider>;
 }

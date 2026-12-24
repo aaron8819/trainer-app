@@ -1230,3 +1230,85 @@ it('keeps saved program exercise cards load-free without changing authored targe
   expect(container).toHaveTextContent(workout.positions[0].role!);
   expect(JSON.stringify(workout)).toBe(before);
 });
+
+describe('Retained workout command recovery', () => {
+  it('honors an already accepted discard after removing a damaged request and reloading', async () => {
+    const value = openExecution();
+    const key = 'trainer2-discard:' + accountId + ':' + value.executionId;
+    localStorage.setItem(key, '{');
+    const discarded = { ...value, lifecycle: 'Discarded', history: [], results: [],
+      discard: { actionId: randomUUID(), actorAccountId: accountId, discardedAt: new Date().toISOString() } };
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => response(discarded));
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('confirm', () => true);
+    const mount = () => render(<Workout accountId={accountId} ownershipEpoch={0} executionId={value.executionId} />);
+    const view = mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard device copy' }));
+    view.unmount();
+    mount();
+    expect(await screen.findByText(/This attempt was discarded/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Discard workout' })).toBeNull();
+    expect(fetch.mock.calls.every(([, init]) => init.cache === 'no-store' && !init.method)).toBe(true);
+  });
+
+  it.each(['finish', 'discard', 'swap', 'add-set', 'add-exercise'])('recovers an unreadable %s without submitting or clearing other data', async kind => {
+    const value = openExecution();
+    const position = value.initial.positions[1];
+    const suffix = kind === 'swap' || kind === 'add-set' ? ':' + position.id : '';
+    const key = 'trainer2-' + kind + ':' + accountId + ':' + value.executionId + suffix;
+    const unrelated = key + ':other';
+    localStorage.setItem(key, kind === 'discard' ? '' : '{');
+    localStorage.setItem(unrelated, 'keep');
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => response(value));
+    vi.stubGlobal('fetch', fetch);
+    const mount = () => render(<Workout accountId={accountId} ownershipEpoch={0} executionId={value.executionId} />);
+    const view = mount();
+    const remove = await screen.findByRole('button', { name: 'Discard device copy' });
+    expect(remove).toBeVisible();
+    vi.stubGlobal('confirm', () => true);
+    fireEvent.click(remove);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(unrelated)).toBe('keep');
+    view.unmount();
+    fetch.mockImplementation(async () => response({}, 400));
+    const offline = mount();
+    expect(await screen.findByRole('button', {name: 'Reload workout'})).toBeVisible();
+    expect(screen.queryByLabelText('Set 1 Actual reps')).toBeNull();
+    offline.unmount();
+    fetch.mockImplementation(async () => response(value));
+    mount();
+    expect(await screen.findByLabelText('Set 1 Actual reps')).toBeEnabled();
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('preserves the original interrupted START across a conflicting tab copy and checks the server on remount', async () => {
+    const key = 'trainer2-start:' + accountId + ':' + planId;
+    const fetch = vi.fn().mockResolvedValueOnce(response(next)).mockResolvedValueOnce(response({ uncertain: true }));
+    vi.stubGlobal('fetch', fetch);
+    const mount = () => render(<Workout accountId={accountId} ownershipEpoch={0} planId={planId} />);
+    const first = mount();
+    const start = await screen.findByRole('button', {name: 'Start workout'});
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await screen.findByRole('button', { name: 'Check again' });
+    const original = fetch.mock.calls[1][1].body;
+    first.unmount();
+    sessionStorage.setItem(key, '{');
+    const conflict = mount();
+    const discard = await screen.findByRole('button', { name: 'Discard tab copy' });
+    vi.stubGlobal('confirm', () => true);
+    sessionStorage.setItem(key, 'newer');
+    fireEvent.click(discard);
+    expect(sessionStorage.getItem(key)).toBe('newer');
+    sessionStorage.setItem(key, '{');
+    fireEvent.click(discard);
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(key)).toBe(original);
+    conflict.unmount();
+    fetch.mockResolvedValueOnce(response(next)).mockResolvedValueOnce(response({ uncertain: true }));
+    mount();
+    fireEvent.click(await screen.findByRole('button', {name: 'Check again'}));
+    expect(fetch.mock.calls[2][1]).toEqual({ cache: 'no-store' });
+    expect(fetch.mock.calls[3][1].body).toBe(original);
+  });
+});

@@ -1,7 +1,8 @@
 'use client';
+import { CommandRecovery } from './DraftRecovery';
 import { readResultDraft } from './result-storage';
 import { LoggerSheet } from './LoggerSheet';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { addSetCommand, addSetResponse, type AddSetCommand } from '@/lib/trainer2-contracts/add-set';
 import { currentAssignment } from '@/lib/engine/trainer2/exercise-swap';
@@ -15,18 +16,22 @@ export function AddSet({ label, execution, positionId, ownershipEpoch, locked, r
   const [pending, setPending] = useState<AddSetCommand | null>(null), [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(''), [ready, setReady] = useState(false);
   const alive = useRef(false), flight = useRef(false);
+  const recover = useContext(CommandRecovery);
   const key = `trainer2-add-set:${execution.initial.accountId}:${execution.executionId}:${positionId}`;
   useEffect(() => {
     alive.current = true;
     try {
       const raw = readResultDraft(key);
-      if (raw) {
+      if (raw !== null) {
         const command = addSetCommand.parse(JSON.parse(raw));
         if (command.originatingAccountId !== execution.initial.accountId || command.target.executionId !== execution.executionId || command.target.positionId !== positionId) throw new Error('Wrong addition');
         setPending(command); setMessage('Set addition could not be confirmed. Check again.');
       }
       setReady(true);
-    } catch { setMessage('The retained addition could not be read. Recover browser storage before continuing.'); }
+    } catch {
+      recover?.({ storageKey: key, request: 'set addition' });
+      setMessage('The retained addition could not be read. Recover browser storage before continuing.');
+    }
     return () => { alive.current = false; };
     // Identity-scoped exact envelopes survive same-tab reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps

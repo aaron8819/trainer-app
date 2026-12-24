@@ -508,7 +508,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     {saved?.reason && <p className="text-xs text-slate-600">Correction: {saved.reason}</p>}
     {!compact && !draft && !readOnly && (!historical || !!saved?.result) && <button ref={editButton} className={control} disabled={!ready || locked} onClick={begin}>{historical ? 'Correct result' : saved ? saved.result ? 'Edit result' : 'Re-record result' : 'Enter actual result'}</button>}
     {skipped && !saved && !compact && <div className="py-3"><p className="mb-2 text-sm">Skipped · no performed result</p><button className={control} disabled={locked || readOnly} onClick={() => setReopening(true)}>Log this set</button></div>}
-    <p className={feedback ? styles.feedback : 'sr-only'} role="status"
+    <p className={feedback || (activePanel && !pilot) ? styles.feedback : 'sr-only'} role="status"
       tabIndex={message ? 0 : undefined} aria-live="polite">{feedback}</p>
     {pilot?.recover && draft?.pending && !busy &&
       <button type="button" className={styles.recovery} onClick={() => void submit(draft.pending!)}>Retry save</button>}

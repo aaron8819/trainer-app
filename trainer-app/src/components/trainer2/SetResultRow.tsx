@@ -492,6 +492,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total)); setPlatesOpen(false); }} />;
   const feedback = busy && draft?.pending ? 'Saving…' : message ||
     (draft?.pending ? 'Save unconfirmed. Retry uses the original request.' : draft ? 'Unsaved local input' : '');
+  const inlineDraft = activePanel && studioEnabled && !pilot && draft && !draft.pending && !message;
   const options = (draft || compact) && f ? (<fieldset disabled={disabled} className={styles.setOptions}><details className="text-sm"><summary className="min-h-11 cursor-pointer py-2 text-slate-500"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 3 .7-1h4.6L15 3l.5 2 2 .9 1.9-.6 2.3 4-.9 1.5v2.4l.9 1.5-2.3 4-1.9-.6-2 .9-.5 2-.7 1H9.7L9 21l-.5-2-2-.9-1.9.6-2.3-4 .9-1.5v-2.4l-.9-1.5 2.3-4 1.9.6 2-.9Z"/><circle cx="12" cy="12" r="3"/></svg>Set options</summary>
         <div className="grid grid-cols-2 gap-2">
 
@@ -508,7 +509,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     {saved?.reason && <p className="text-xs text-slate-600">Correction: {saved.reason}</p>}
     {!compact && !draft && !readOnly && (!historical || !!saved?.result) && <button ref={editButton} className={control} disabled={!ready || locked} onClick={begin}>{historical ? 'Correct result' : saved ? saved.result ? 'Edit result' : 'Re-record result' : 'Enter actual result'}</button>}
     {skipped && !saved && !compact && <div className="py-3"><p className="mb-2 text-sm">Skipped · no performed result</p><button className={control} disabled={locked || readOnly} onClick={() => setReopening(true)}>Log this set</button></div>}
-    <p className={feedback || (activePanel && !pilot) ? styles.feedback : 'sr-only'} role="status"
+    <p className={feedback && !inlineDraft ? styles.feedback : 'sr-only'} role="status"
       tabIndex={message ? 0 : undefined} aria-live="polite">{feedback}</p>
     {pilot?.recover && draft?.pending && !busy &&
       <button type="button" className={styles.recovery} onClick={() => void submit(draft.pending!)}>Retry save</button>}
@@ -517,7 +518,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
       <legend className="sr-only">{draft?.pending ? 'Pending confirmation' : 'Set values'}{draft?.base ? ` · editing v${draft.base.version}` : ''}</legend>
       {activePanel && studioEnabled ? <>
         <div className={styles.setHeading}>
-          <strong>{pilot?.extra ? 'Extra set' : 'Set'} {number} of {setCount ?? number}</strong>
+          <strong>{pilot?.extra ? 'Extra set' : 'Set'} {number} of {setCount ?? number}{inlineDraft && <span aria-hidden="true"> · Draft</span>}</strong>
           {f.kind === 'externalLoad' && f.convention === 'barbellTotal' && <>
             <button type="button" className="min-h-11 px-3 underline" aria-expanded={platesOpen} onClick={() => setPlatesOpen(!platesOpen)} aria-label="Plate guide">Plates</button>
             {pilot && platesOpen ? <LoggerSheet title="Plate guide" close={() => setPlatesOpen(false)}>{plateGuide}</LoggerSheet> : plateGuide}

@@ -1,5 +1,6 @@
 'use client';
 
+import { readResultDraft } from './result-storage';
 import { ConcludePlan } from './ConcludePlan';
 import { StudioIcon } from './StudioIcon';
 import Link from 'next/link';
@@ -85,7 +86,39 @@ export function WorkoutPrescription({ workout, resultRow, previous }: { workout:
       </li>)}</ol></section>)}</div>;
 }
 
-export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlanComplete, document, studioView, program = false }: { accountId: string; ownershipEpoch: number; planId?: string; executionId?: string; onPlanComplete?: () => void; document?: DraftDocument; studioView?: 'train' | 'progress'; program?: boolean }) {
+// Only the lock owner mounts draft readers, server reads and command handlers.
+// A queued tab always starts from a fresh server snapshot after handoff.
+export function Workout(props: Parameters<typeof OwnedWorkout>[0]) {
+  const [owned, setOwned] = useState('');
+  const [failed, setFailed] = useState(false);
+  const key = 'trainer2-logger:' + props.accountId;
+  useEffect(() => {
+    if (!navigator.locks) {
+      queueMicrotask(() => setFailed(true));
+      return;
+    }
+    const controller = new AbortController();
+    let release: (() => void) | undefined;
+    const close = () => { controller.abort(); release?.(); };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener('pagehide', close);
+    window.addEventListener('pageshow', restore);
+    void navigator.locks.request(key, { signal: controller.signal }, async () => {
+      if (controller.signal.aborted) return;
+      await new Promise<void>(resolve => { release = resolve; setOwned(key); });
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => {
+      window.removeEventListener('pagehide', close);
+      window.removeEventListener('pageshow', restore);
+      close();
+    };
+  }, [key]);
+  if (failed) return <p role="alert">Safe workout editing requires browser locks. Open Trainer over HTTPS in a current browser.</p>;
+  if (owned !== key) return <p role="status">Waiting for workout access. Close the other Trainer workout tab to continue here automatically.</p>;
+  return <OwnedWorkout {...props} />;
+}
+
+function OwnedWorkout({ accountId, ownershipEpoch, planId, executionId, onPlanComplete, document, studioView, program = false }: { accountId: string; ownershipEpoch: number; planId?: string; executionId?: string; onPlanComplete?: () => void; document?: DraftDocument; studioView?: 'train' | 'progress'; program?: boolean }) {
   const [next, setNext] = useState<z.infer<typeof nextWorkoutRead> | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [execution, setExecution] = useState<ExecutionRead | null>(null);
@@ -149,7 +182,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
   useEffect(() => {
     const token = ++generation.current;
     try {
-      const stored = planId && sessionStorage.getItem(storageKey);
+      const stored = planId && readResultDraft(storageKey);
       if (stored) {
         const command = startOccurrenceCommand.parse(JSON.parse(stored));
         if (command.originatingAccountId !== accountId || command.target.planId !== planId) throw new Error('Invalid pending request');
@@ -175,7 +208,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true);
     const token = generation.current;
-    try { sessionStorage.setItem(storageKey, canonicalJson(command)); }
+    try { localStorage.setItem(storageKey, canonicalJson(command)); }
     catch { inFlight.current = false; setBusy(false); setFailed(true); setMessage('Browser storage is unavailable. Enable it and reload before starting.'); return; }
     try {
       setPending(command); setMessage('Starting workout…');
@@ -184,7 +217,7 @@ export function Workout({ accountId, ownershipEpoch, planId, executionId, onPlan
       if (token !== generation.current) return;
       const out = parsed.outcome;
       if (out.actionId !== command.actionId || (out.status === 'Accepted' && (!response.ok || out.result.planId !== planId || out.result.revisionId !== command.expected.planRevisionId || out.result.occurrenceId !== command.target.occurrenceId))) throw new Error('Unbound outcome');
-      sessionStorage.removeItem(storageKey); setPending(null);
+      localStorage.removeItem(storageKey); setPending(null);
       if (out.status === 'Accepted') { window.location.assign(url(out.result.executionId)); return; }
       setFailed(true); setMessage(out.code === 'ALREADY_STARTED' ? 'This workout has already started. Reload to continue it.' : out.code === 'UNRESOLVED_EXCLUSION' ? 'An exercise exclusion prevents starting. Review your exclusions before trying again.' : 'The workout state changed or this start is unavailable. Reload the current workout.');
     } catch { if (token === generation.current) setMessage('Start could not be confirmed. Check again to recover the original request.'); }

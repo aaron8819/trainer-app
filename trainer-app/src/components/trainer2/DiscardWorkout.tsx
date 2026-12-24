@@ -1,4 +1,5 @@
 'use client';
+import { readResultDraft } from './result-storage';
 import { useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { reviewedResults } from '@/lib/trainer2-contracts/workout-finish';
@@ -23,7 +24,7 @@ export function DiscardWorkout({ execution, ownershipEpoch, blocked, refresh, ch
   useEffect(() => {
     alive.current = true;
     try {
-      const raw = sessionStorage.getItem(key);
+      const raw = readResultDraft(key);
       if (raw) {
         const command = discardExecutionCommand.parse(JSON.parse(raw));
         if (command.originatingAccountId !== accountId || command.target.executionId !== executionId || command.target.occurrenceId !== execution.initial.occurrence.id) throw new Error('Wrong discard');
@@ -37,7 +38,7 @@ export function DiscardWorkout({ execution, ownershipEpoch, blocked, refresh, ch
   }, []);
   async function submit(command: DiscardExecutionCommand) {
     if (flight.current) return;
-    try { sessionStorage.setItem(key, canonicalJson(command)); }
+    try { localStorage.setItem(key, canonicalJson(command)); }
     catch { setMessage('Browser storage is unavailable. Keep this page open and try again.'); return; }
     flight.current = true; setBusy(true); setPending(command); onLock(true);
     try {
@@ -50,9 +51,9 @@ export function DiscardWorkout({ execution, ownershipEpoch, blocked, refresh, ch
       if (outcome.status === 'Accepted') {
         // A replay is historical. Load authoritative discard before clearing delivery state.
         await refresh(); if (!alive.current) return;
-        sessionStorage.removeItem(key); setPending(null); setReview(null); onLock(false); setMessage('Workout attempt discarded.');
+        localStorage.removeItem(key); setPending(null); setReview(null); onLock(false); setMessage('Workout attempt discarded.');
       } else {
-        sessionStorage.removeItem(key); setPending(null); setReview(null); onLock(false); setStaleView(execution);
+        localStorage.removeItem(key); setPending(null); setReview(null); onLock(false); setStaleView(execution);
         setNeedsCheck(true); setMessage('Discard was not accepted. Refresh saved results and make a new discard decision. Your input is retained.');
       }
     } catch { if (alive.current) setMessage('Discard could not be confirmed. Check discard again with the original request.'); }

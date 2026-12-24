@@ -51,7 +51,7 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
     preview.content.exercise : undefined;
   useEffect(() => {
     alive.current = true;
-    try { const raw = sessionStorage.getItem(key); if (raw) {
+    try { const raw = readResultDraft(key); if (raw) {
       const saved = swapExerciseCommand.parse(JSON.parse(raw));
       if (saved.originatingAccountId !== execution.initial.accountId || saved.target.executionId !== execution.executionId || saved.target.positionId !== positionId) throw new Error('Invalid pending swap');
       setPending(saved); setMessage('Exercise change could not be confirmed. Check again.');
@@ -83,13 +83,13 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
     if (flight.current) return;
     flight.current = true; setBusy(true);
     try {
-      sessionStorage.setItem(key, canonicalJson(command)); setPending(command);
+      localStorage.setItem(key, canonicalJson(command)); setPending(command);
       const response = await fetchWithRecovery('/api/trainer2/executions/swap-exercise', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: canonicalJson(command) }, () => alive.current);
       const { outcome } = swapResponse.parse(await response.json());
       if (!alive.current) return;
       if (outcome.actionId !== command.actionId) throw new Error('Unbound exercise change');
       if (outcome.status !== 'Accepted') {
-        sessionStorage.removeItem(key); sessionStorage.removeItem(discardKey); setPending(null); setPreview(null);
+        localStorage.removeItem(key); localStorage.removeItem(discardKey); setPending(null); setPreview(null);
         await refresh(); setMessage('Exercise changed on another device—review before logging.'); return;
       }
       if (!response.ok || outcome.result.executionId !== execution.executionId || outcome.result.positionId !== positionId ||
@@ -98,14 +98,14 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
       if (!alive.current) return;
       if (!latest.swaps?.some(s => s.actionId === command.actionId && s.positionId === positionId && s.version === outcome.result.version && s.contentHash === outcome.result.contentHash)) throw new Error('Unconfirmed change');
       // Confirmation authorizes only the exact input reviewed then. Later edits survive recovery.
-      const authorized = JSON.parse(sessionStorage.getItem(discardKey) ?? '{}') as Record<string, string>;
+      const authorized = JSON.parse(readResultDraft(discardKey) ?? '{}') as Record<string, string>;
       for (const target of owned.targets) {
         const draftKey = `trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`;
         const raw = readResultDraft(draftKey);
         if (raw && raw === authorized[draftKey] && !JSON.parse(raw).pending) replaceResultDraft(draftKey, raw, null);
       }
-      sessionStorage.removeItem(discardKey);
-      sessionStorage.removeItem(key); setPending(null); close(); onChanged();
+      localStorage.removeItem(discardKey);
+      localStorage.removeItem(key); setPending(null); close(); onChanged();
       if (currentAssignment(latest, positionId).version > outcome.result.version)
         setMessage('Exercise changed on another device—review before logging.');
     } catch { if (alive.current) setMessage('Exercise change could not be confirmed. Check again with the original request.'); }
@@ -121,7 +121,7 @@ export function SwapExercise({ execution, positionId, ownershipEpoch, locked, re
       if (raw) { const draft = JSON.parse(raw); if (draft.pending) { setMessage('Resolve the pending set save or skip before swapping.'); return; } edited = true; authorized[`trainer2-result:${execution.initial.accountId}:${execution.executionId}:${target.id}`] = raw; }
     } } catch { setMessage('Retained input could not be checked. Reload before swapping.'); return; }
     if (edited && !window.confirm('Discard this exercise’s unsaved input and swap?')) return;
-    try { sessionStorage.setItem(discardKey, JSON.stringify(authorized)); } catch { setMessage('Input could not be retained. Try again.'); return; }
+    try { localStorage.setItem(discardKey, JSON.stringify(authorized)); } catch { setMessage('Input could not be retained. Try again.'); return; }
     const intent: SwapExerciseCommand['intent'] = preview.content.restoreOriginal ? { restoreOriginal: true } :
       { restoreOriginal: false, catalogId: preview.content.exercise.kind === 'catalogSnapshot' ? preview.content.exercise.catalogId : '' };
     void submit(swapExerciseCommand.parse({ schemaVersion: 1, actionId: crypto.randomUUID(), deviceId: crypto.randomUUID(), originatingAccountId: execution.initial.accountId,

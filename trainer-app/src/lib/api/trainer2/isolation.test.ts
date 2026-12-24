@@ -54,7 +54,9 @@ describe("Trainer2 boundary", () => {
     expect(seen.size).toBeGreaterThan(6);
     const routeFiles = [...seen].filter(p => p.endsWith("route.ts"));
     // All current Trainer2 API route modules must stay within the isolated graph.
-    expect(routeFiles).toHaveLength(22);
+    expect(routeFiles).toHaveLength(25);
+    for (const path of ['export', 'evidence', 'plans/conclude'])
+      expect(routeFiles).toContain(resolve(app, `app/api/trainer2/${path}/route.ts`));
     for (const route of ["amend-exercise", "amend-exercise-preview"])
       expect(routeFiles).toContain(resolve(app, `app/api/trainer2/plans/${route}/route.ts`));
     for (const route of ["add-exercise", "add-set", "swap-exercise-preview", "swap-exercise", "skip-set"])

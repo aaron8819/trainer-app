@@ -60,7 +60,7 @@ function firstUnresolvedSet(
 function queueResultLabel(result: NonNullable<SavedSetResult['result']>) {
   const load = result.measurement ? loadLabel(result.measurement).replace(/ lb (?:barbell total|per implement|machine displayed)/, ' lb') : null;
   const reps = result.reps ? `${result.reps.value}${result.reps.basis === 'perSide' ? '/side' : result.reps.basis === 'alternating' ? ' alt' : ''} reps` : null;
-  return [load, reps, result.rir === null ? null : `${result.rir} RIR`].filter(Boolean).join(' · ');
+  return [load, reps, result.rir === null ? null : `${result.rir} RIR${result.rirSource === 'reported' ? '' : ' (unconfirmed)'}`].filter(Boolean).join(' · ');
 }
 
 const inputLabels = {
@@ -93,7 +93,14 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   const key = `trainer2-active-set:${execution.initial.accountId}:${execution.executionId}`;
   const [navigation] = useState(() => restoreNavigation(key, executionPositions(execution)));
   const [order, setOrder] = useState(navigation.order);
-  const [restDefault, setRestDefault] = useState<number>();
+  const restPreference = key + ':rest';
+  const [restDefault, setRestDefault] = useState<number | undefined>(() => {
+    try {
+      const value = localStorage.getItem(restPreference);
+      if (value !== null && ['0','60','90','120','180'].includes(value)) return Number(value);
+    } catch { /* In-memory override only. */ }
+    return undefined;
+  });
   const [timerOpen, showTimer] = useState(false);
   const [notice, notify] = useState<SavedSetResult>();
   const [noticeSlot, mountNotice] = useState<HTMLDivElement | null>(null);
@@ -350,7 +357,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
           onSave={() => refreshSetup(v => v + 1)} />}
       </div>;
   const setTable = (goal: WorkingGoal) => active && <div className={styles.setTable}>
-          <div><span>Set</span><button type="button" aria-haspopup="dialog" aria-label={comparisonLabel + ' · Exercise history'} onClick={() => historyTrigger.current?.click()}>{previousSession ? 'Last time' : comparisonLabel}</button><span>Today / aim</span><span>RIR</span></div>
+          <div><span>Set</span><button type="button" aria-haspopup="dialog" aria-label={comparisonLabel + ' · Exercise history'} onClick={() => historyTrigger.current?.click()}>{previousSession?.deload ? 'Last deload' : previousSession ? 'Last time' : comparisonLabel}</button><span>Today / aim</span><span>RIR</span></div>
           {sets.filter(row => row.positionId === active.positionId).map(row => {
             const result = resultsById.get(row.id)?.result;
             const previous = previousSession?.sets.find(r => r.number === row.number)?.result;
@@ -489,7 +496,12 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       {timerOpen && <LoggerSheet title="Rest timer" close={() => showTimer(false)}>
         <p>Workout default for this session. {setup?.rest ? "This exercise uses " + (setup.rest === "0" ? "no rest timer" : setup.rest + " seconds") + ". Change it in Setup." : "Exercise settings take priority."}</p>
         {[undefined, 0, 60, 90, 120, 180].map(seconds => <button key={seconds ?? 'default'} type="button"
-          aria-pressed={restDefault === seconds} onClick={() => { setRestDefault(seconds); showTimer(false); }}>
+          aria-pressed={restDefault === seconds} onClick={() => { setRestDefault(seconds);
+            try {
+              if (seconds === undefined) localStorage.removeItem(restPreference);
+              else localStorage.setItem(restPreference, String(seconds));
+            } catch { /* In-memory override only. */ }
+            showTimer(false); }}>
           {seconds === undefined ? 'Workout default' : !seconds ? 'Off' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')}
           {restDefault === seconds && ' ✓'}
         </button>)}

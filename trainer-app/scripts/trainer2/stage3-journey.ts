@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { authWebPlatformEnvironment } from './auth-web-environment';
 import { chromium } from '@playwright/test';
 import { resolve } from 'node:path';
+import { readTrainingEvidence } from '../../src/lib/api/trainer2/training-evidence';
 import { trainingExport } from '../../src/lib/api/trainer2/training-export';
 import { fixtureHistorySets } from '../../src/lib/operations/trainer2-fixture';
 import { saveSetResult } from '../../src/lib/api/trainer2/set-results';
@@ -74,6 +75,23 @@ async function verifyExport(reader: DatabaseJourney['reader'], accountId: string
   assert.equal(data.recordsSha256, integrityHash(canonicalJson(data.records)));
   assert.doesNotMatch(JSON.stringify(data), /passcodeVerifier|tokenHash|submittedEnvelope/);
   if (process.argv.includes('--qualify')) {
+    const { instructions, skippedWorkouts, executions, discards, addedExercises, results, revisions, amendments } = data.records;
+    assert.equal(instructions[0].document.restrictions[0].instruction, 'Synthetic exclusion');
+    const discarded = executions.find((e: { id: string }) => e.id === discards[0].executionId);
+    assert.equal(discarded.lifecycle, 'Discarded');
+    assert.equal(discarded.occurrenceId, skippedWorkouts[0].occurrenceId);
+    assert.equal(discarded.revisionId, skippedWorkouts[0].revisionId);
+    assert.equal(addedExercises[0].content.position.exercise.catalogId, 't2:barbell-bench-press');
+    assert.equal(addedExercises[0].content.position.targets[0].reps.min, 7);
+    assert.ok(results.some((r: { executionId: string }) => r.executionId === addedExercises[0].executionId));
+    assert.ok(new Set(executions.map((e: { planId: string }) => e.planId)).size >= 2);
+    for (const e of executions) {
+      const revision = revisions.find((r: { id: string }) => r.id === e.revisionId);
+      assert.equal(revision.planId, e.planId);
+      assert.equal(revision.contentHash, e.initialPrescription.sourceContentHash);
+      assert.equal(integrityHash(canonicalJson(e.initialPrescription)), e.contentHash);
+    }
+    for (const edit of amendments) assert.equal(integrityHash(canonicalJson(edit.content)), edit.contentHash);
     assert.ok(data.records.results.some((r: { version: number }) => r.version > 1));
     assert.deepEqual(data.records.swaps, JSON.parse(JSON.stringify(await reader.trainer2ExerciseSwap.findMany({ where }))));
   }
@@ -157,19 +175,19 @@ async function history(fixture: Fixture | DatabaseJourney) {
   if ('page' in fixture) {
     await fixture.page.goto(fixture.base + '/trainer2?view=program');
     await expect(fixture.page.getByText(/Ended early/).first()).toBeVisible();
-    await fixture.page.getByText(/Saved workouts \(20\)/).click();
+    await fixture.page.getByText(process.argv.includes('--qualify') ? /Saved workouts \(19\)/ : /Saved workouts \(20\)/).click();
     await expect(fixture.page.locator('a[href="/trainer2/dev/executions/' + executionId + '"]')).toBeVisible();
     await fixture.page.getByText('Review training with ChatGPT or Codex').click();
     await fixture.page.getByLabel('Training review scope').selectOption({ index: 2 });
     await fixture.page.getByRole('button', { name: 'Prepare finished workouts' }).click();
     await expect(fixture.page.getByRole('button', { name: 'Copy training review request' })).toBeVisible();
-    fixture.pass('Previous program exposed twenty workouts and prepared a verified weekly review');
+    fixture.pass('Previous program exposed nineteen finished workouts and a skip and prepared a verified weekly review');
   }
 
   const replacement = randomUUID();
   const intent = importProgram(JSON.stringify({
     context: 'fixture', version: 1, name: 'Next synthetic block',
-    workouts: ['incline-dumbbell-bench-press', 'barbell-back-squat', 'lat-pulldown', 'leg-press'].map((id, i) => ({
+    workouts: ['incline-dumbbell-bench-press', 'barbell-back-squat', 'bodyweight-45-degree-back-extension', 'leg-press'].map((id, i) => ({
       name: 'Session ' + (i + 1),
       exercises: [{ catalogId: 't2:' + id, role: 'Main lift', sets: 3, min: 8, max: 12, restSeconds: 120 }],
     })),
@@ -201,6 +219,22 @@ async function history(fixture: Fixture | DatabaseJourney) {
   await finish(started.executionId);
   if (process.argv.includes('--qualify')) {
     const pending = await readNextWorkout(reader, principal, replacement);
+    const day = pending.effectiveOccurrences![2];
+    const positions = [{ occurrenceId: day.id, positionId: day.positions[0].id }];
+    const prescribe = { positions, min: 10, max: 14, restSeconds: 155 };
+    const substitute = { positions, catalogId: 't2:45-degree-back-extension' };
+    for (const change of [prescribe, substitute, { ...prescribe, min: 11 },
+      { positions, series: { sets: null, exercise: day.positions[0].exercise } }, substitute]) {
+      const request = { planId: replacement, intent: change };
+      const preview = await previewPendingExerciseAmendment(reader, principal, request);
+      accepted(await amendPendingExercise(db, principal, { ...envelope(), commandType: 'AmendPendingExercise',
+        target: { planId: replacement }, intent: change, expected: preview.expected }));
+      const actual = (await readNextWorkout(reader, principal, replacement)).effectiveOccurrences![2].positions[0];
+      assert.deepEqual(actual.targets, preview.content.replacements[0].targets);
+      assert.deepEqual(actual.exercise, preview.content.replacements[0].exercise);
+      assert.equal(actual.targets[0].restSeconds, '155');
+    }
+    fixture.pass('Successive substitutions and prescription changes composed in both orders');
     const days = pending.effectiveOccurrences!.filter(o => o.workoutKey === pending.occurrence!.workoutKey);
     const original = days[0].positions[0].exercise;
     assert.ok(original.kind === 'catalogSnapshot');
@@ -228,6 +262,16 @@ async function history(fixture: Fixture | DatabaseJourney) {
       await finish(starting.outcome.result.executionId);
     }
     fixture.pass('Five remaining exercise and set-count changes preserved deload and serialized against START');
+  }
+  if (process.argv.includes('--qualify')) {
+    const latest = await readTrainingEvidence(reader, principal, 'latest');
+    assert.equal(latest.rows.length, 20);
+    assert.ok(latest.programs.some(p => p.schedule.some(o => o.status === 'Skipped')));
+    assert.ok(latest.programs.some(p => p.schedule.some(o => o.deload)));
+    assert.ok(latest.programs.some(p => p.amendments.length >= 6));
+    assert.ok(latest.programs.every(p => p.schedule.length === 20));
+    assert.equal(latest.instructionEpoch, 1);
+    fixture.pass('Batched training evidence matched both program schedules, deloads, amendments and exclusions');
   }
   fixture.pass('Imported draft activated separately and reused compatible load evidence from previous program');
 
@@ -259,8 +303,12 @@ async function run(fixture: Fixture) {
   const timerKey = 'trainer2-rest:' + accountId + ':' + executionId;
   const deadline = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.deadline, timerKey);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(url);
-  await expect(jump).toHaveValue(a.id);
+  page.on('pageerror', error => console.error('Synthetic page error', error.message));
+  await page.goto(url, { timeout: 240000 });
+  // Cold Next development compilation can outlast the interaction budget.
+  await expect(jump).toHaveValue(a.id, { timeout: 240000 });
+  await button('Rest timer').click();
+  await button('1:30').click();
   await reps(1).fill('7');
   await button('Do later').click();
   await expect(jump).toHaveValue(b.id);
@@ -269,6 +317,9 @@ async function run(fixture: Fixture) {
   await expect(jump).toHaveValue(b.id);
   await expect(reps(1)).toHaveValue('9');
   assert.equal(await jump.locator('option').last().getAttribute('value'), a.id);
+  await expect(button('Rest timer')).toContainText('1:30');
+  await button('Rest timer').click();
+  await button('Workout default').click();
   pass('Deferred order, active position and draft survived reload at 390px');
   const key = 'trainer2-result:' + accountId + ':' + executionId + ':' + b.targets[0].id;
   for (const fault of ['assignment', 'corrupt', 'other account'] as const) {
@@ -286,7 +337,13 @@ async function run(fixture: Fixture) {
       await tab.goto(url, { timeout: 120000 });
       await expect(tab.getByLabel('Jump to exercise')).toHaveValue(b.id);
       if (fault === 'assignment') await expect(tab.getByRole('button', { name: 'Review latest result' })).toBeVisible();
-      else if (fault === 'corrupt') await expect(tab.getByText(/retained result request could not be read/).first()).toBeVisible();
+      else if (fault === 'corrupt') {
+        await expect(tab.getByText(/retained result request could not be read/).first()).toBeVisible();
+        tab.once('dialog', dialog => void dialog.accept());
+        await tab.getByRole('button', { name: 'Discard device copy' }).click();
+        await expect(tab.getByLabel('Set 1 Actual reps', { exact: true })).toBeEnabled();
+        assert.equal(await tab.evaluate(k => localStorage.getItem(k), key), null);
+      }
       else await expect(tab.getByLabel('Set 1 Actual reps', { exact: true })).not.toHaveValue('9');
       assert.equal((await get()).results.length, 0);
       pass('Isolated retained draft fault without writing a result: ' + fault);
@@ -317,13 +374,17 @@ async function run(fixture: Fixture) {
   try {
     await sibling.goto(url, { timeout: 120000 });
     const field = sibling.getByLabel('Set 1 Actual reps', { exact: true });
-    await expect(field).toHaveValue('9');
+    await expect(sibling.getByText(/Waiting for workout access/)).toBeVisible();
+    await expect(field).toHaveCount(0);
     await reps(1).fill('12');
-    await field.fill('8');
-    await expect(sibling.getByText(/changed in another tab/).first()).toBeVisible();
-    await reps(1).fill('9');
-    pass('Overlapping tabs rejected a stale edit');
+    await page.goto('about:blank');
+    await expect(field).toHaveValue('12');
+    await field.fill('9');
+    await page.goto(url, { timeout: 120000 });
+    await expect(page.getByText(/Waiting for workout access/)).toBeVisible();
+    pass('Overlapping tabs transferred ownership and retained current input');
   } finally { await sibling.close(); }
+  await expect(reps(1)).toHaveValue('9');
   await button('+ Add set').click();
   await button('Add set').click();
   await expect.poll(async () => (await get()).additions?.length).toBe(1);

@@ -1,4 +1,5 @@
 'use client';
+import { readResultDraft } from './result-storage';
 import { LoggerSheet } from './LoggerSheet';
 import { pilotLogger, v6Shell } from './studio';
 import { useEffect, useRef, useState } from 'react';
@@ -31,7 +32,7 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
   useEffect(() => {
     alive.current = true;
     try {
-      const raw = sessionStorage.getItem(key);
+      const raw = readResultDraft(key);
       if (raw) {
         const command = finishExecutionCommand.parse(JSON.parse(raw));
         if (command.originatingAccountId !== accountId || command.target.executionId !== executionId) throw new Error('Wrong finish');
@@ -45,7 +46,7 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
   }, []);
   async function submit(command: FinishExecutionCommand) {
     if (flight.current) return;
-    try { sessionStorage.setItem(key, canonicalJson(command)); }
+    try { localStorage.setItem(key, canonicalJson(command)); }
     catch { setMessage('Browser storage is unavailable. Keep this page open and try again.'); return; }
     flight.current = true; setBusy(true); setPending(command); onLock(true);
     try {
@@ -58,11 +59,11 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
       if (outcome.status === 'Accepted') {
         // A replay is historical. Load authoritative completion before clearing delivery state.
         await refresh(); if (!alive.current) return;
-        sessionStorage.removeItem(key);
+        localStorage.removeItem(key);
         if (onFinished) { leaving.current = true; onFinished(); return; }
         setPending(null); setReview(null); onLock(false); setMessage('Workout finished.');
       } else {
-        sessionStorage.removeItem(key); setPending(null); setReview(null); onLock(false);
+        localStorage.removeItem(key); setPending(null); setReview(null); onLock(false);
         setNeedsCheck(true); setMessage('Finish was not accepted. Reload saved results, review them, then choose Finish workout again. Your input is retained.');
       }
     } catch { if (alive.current) setMessage('Finish could not be confirmed. Check finish again with the original request.'); }

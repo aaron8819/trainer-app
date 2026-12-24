@@ -1,3 +1,4 @@
+import { ProgramHistory } from '@/components/trainer2/ProgramHistory';
 import { HistoryExchange } from '@/components/trainer2/HistoryExchange';
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -28,7 +29,7 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
       <p className={styles.subtitle}>{program ? 'Your saved plans and prescriptions.' : 'Your training, one workout at a time.'}</p></header>
     <details className={styles.card}>
       <summary className="cursor-pointer py-3">Export training data</summary>
-      <p>Private Trainer2 programs, instructions, workouts and all set revisions. Store this file securely. Legacy records and device-only settings, drafts and reviews are excluded.</p>
+      <p>Portable training records only. A full database backup is required for recovery. Private Trainer2 programs, instructions, workouts and all set revisions. Store this file securely. Legacy records and device-only settings, drafts and reviews are excluded.</p>
       <a className={styles.planLink} href="/api/trainer2/export" download>Download training JSON · v1</a>
     </details>
     <HistoryExchange accountId={accountId} plans={home.plans} />
@@ -41,6 +42,7 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
           <h3>{plan.name ?? 'Saved program'}</h3>
           <p>{plan.lifecycle === 'ConcludedEarly' ? 'Ended early' : plan.lifecycle}{plan.savedAt ? ` · Saved ${plan.savedAt.slice(0, 10)}` : ''}</p>
           <Link className={styles.planLink} href={`/trainer2/dev/drafts?planId=${encodeURIComponent(plan.id)}${plan.lifecycle !== 'Draft' ? '&view=program' : ''}`}>Open {plan.lifecycle === 'ConcludedEarly' ? 'previous' : plan.lifecycle.toLowerCase()} plan</Link>
+          {group === 'completed' && <ProgramHistory accountId={accountId} planId={plan.id} />}
           {plan.sessions && <details><summary className="cursor-pointer py-3">Saved workouts ({plan.sessions.length})</summary>
             {plan.sessions.map((row, i) => <Link key={row.id} className="block py-3 underline" href={'/trainer2/dev/executions/' + row.id}>
               Workout {plan.sessions!.length - i} · {row.date.slice(0, 10)} UTC

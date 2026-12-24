@@ -1,3 +1,4 @@
+import { markDeloads } from './history-deload';
 import { executionPositions } from '../../engine/trainer2/execution-targets';
 import { currentAssignment, effectiveOccurrence } from '../../engine/trainer2/exercise-swap';
 import { hasComparableExercise, samePerformancePosition, compatibleStartingLoad, sameMeasurementSetup, sameSetOptionsPosition } from '../../engine/trainer2/logging-prefill';
@@ -52,6 +53,7 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
   const current = preview ?? await readExecution(tx, principal, executionId);
   if (!current) return null;
   const previous: NonNullable<ExecutionRead['previous']> = [];
+  const sources = new Map<string, { initial: ExecutionRead['initial']; session: { deload: boolean | null } }>();
   const firstSetLoads: NonNullable<ExecutionRead['firstSetLoads']> = [];
   const setOptions: NonNullable<ExecutionRead['setOptions']> = [];
   const optionPositions = effectiveOccurrence(current).positions;
@@ -105,7 +107,10 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
             (!custom || (!saved.result?.reps || saved.result.reps.basis === basis)) &&
             compatibleStartingLoad(m, target, position.exercise, setup) ? [saved] : [];
         })[0];
-        if (result) firstSetLoads.push({ positionId: position.id, executionId: source.executionId, result });
+        if (result) {
+          firstSetLoads.push({ positionId: position.id, executionId: source.executionId, result });
+          if (source.initial.revisionId) sources.set(source.executionId, { initial: source.initial, session: { deload: null } });
+        }
         // If the most recent confirmed custom setup has no comparable working
         // mass, leave the field blank rather than reaching past a setup change.
         if (custom && remembered) customSuggestionResolved.add(position.id);
@@ -122,5 +127,6 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
     }
     if (optionPositions.every(p => optionsResolved.has(p.id) || !current.initial.planId) && wanted.every(p => ambiguous.has(p.id) || (previous.some(h => h.positionId === p.id) && (customSuggestionResolved.has(p.id) || firstSetLoads.some(h => h.positionId === p.id))))) break;
   }
-  return { ...current, previous, firstSetLoads, setOptions };
+  await markDeloads(tx, principal, [...sources.values()]);
+  return { ...current, previous, firstSetLoads: firstSetLoads.filter(row => !sources.get(row.executionId)?.session.deload), setOptions };
 }

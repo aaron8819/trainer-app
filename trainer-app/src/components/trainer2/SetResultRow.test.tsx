@@ -565,30 +565,30 @@ describe('Logger correction regressions', () => {
     const view = render(<SetResultRow {...ui} activePanel prescription={prescription}
       firstSetLoad={prior} />);
     await screen.findByRole('button', { name: 'Log set' });
-    expect(screen.getByText(/Suggested starting load:/)).toHaveTextContent('137.125 lb');
-    expect(screen.getByText(/Suggested starting load:/)).toHaveTextContent('Last time');
+    expect(screen.getByText(/Last compatible working load:/)).toHaveTextContent('137.125 lb');
+    expect(screen.getByText(/Last compatible working load:/)).toHaveTextContent('history only');
     const input = screen.getByLabelText('Set 1 Actual load');
-    expect(input).toHaveAccessibleDescription(/Suggested starting load/);
+    expect(input).toHaveAccessibleDescription(/Last compatible working load/);
     fireEvent.change(input, { target: { value: '77' } });
     view.rerender(<SetResultRow {...ui} activePanel prescription={prescription}
       firstSetLoad={{ ...prior, version: 2 }} />);
     expect(input).toHaveValue('77');
     view.rerender(<SetResultRow {...ui} activePanel prescription={target}
       firstSetLoad={prior} />);
-    expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+    expect(screen.queryByText(/Last compatible working load:/)).toBeNull();
   });
   it('omits the hint for absent history, incompatible loads and later sets', async () => {
     const prescription = { ...target, measurement: null };
     const view = render(<SetResultRow {...ui} activePanel prescription={prescription} />);
     await screen.findByRole('button', { name: 'Log set' });
-    expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+    expect(screen.queryByText(/Last compatible working load:/)).toBeNull();
     view.rerender(<SetResultRow {...ui} activePanel prescription={prescription}
       firstSetLoad={{ ...prior, result: { ...prior.result,
         measurement: { ...m, convention: 'perImplement' } } }} />);
-    expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+    expect(screen.queryByText(/Last compatible working load:/)).toBeNull();
     view.rerender(<SetResultRow {...ui} activePanel number={2}
       prescription={prescription} firstSetLoad={prior} />);
-    expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+    expect(screen.queryByText(/Last compatible working load:/)).toBeNull();
   });
   it('prefers prescription over history; history only supplies first-set weight; blank decrement is not zero', async () => {
     const view = render(<SetResultRow {...ui} firstSetLoad={prior} />);
@@ -779,14 +779,14 @@ it('prefills a custom calf raise only with the matching remembered Smith setup',
   await screen.findByRole('button', { name: 'Log set' });
   expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('130');
   expect(screen.getByLabelText('Set 1 Actual reps')).toHaveValue('');
-  expect(screen.getByText(/Suggested starting load:/)).toHaveTextContent('130 lb');
+  expect(screen.getByText(/Last compatible working load:/)).toHaveTextContent('130 lb');
   fireEvent.change(screen.getByLabelText('Set 1 load basis'), { target: { value: 'machineDisplayed' } });
   expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('');
-  expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+  expect(screen.queryByText(/Last compatible working load:/)).toBeNull();
   view.rerender(<SetResultRow {...ui} rememberedOptions={{ ...prior, result: { ...prior.result, measurement: null,
     loggingOptions: { kind: 'externalLoad', convention: 'machineDisplayed', zeroMeaning: 'notAllowed' } } }} />);
   expect(screen.getByLabelText('Set 1 Actual load')).toHaveValue('');
-  expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+  expect(screen.queryByText(/Last compatible working load:/)).toBeNull();
 });
 
 it('does not preload a historical custom weight on an added later set', async () => {
@@ -799,7 +799,7 @@ it('does not preload a historical custom weight on an added later set', async ()
     firstSetLoad={prior} rememberedOptions={prior} refresh={vi.fn()} />);
   await screen.findByRole('button', { name: 'Log set' });
   expect(screen.getByLabelText('Set 2 Actual load')).toHaveValue('');
-  expect(screen.queryByText(/Suggested starting load:/)).toBeNull();
+  expect(screen.queryByText(/Last compatible working load:/)).toBeNull();
   fireEvent.change(screen.getByLabelText('Set 2 load basis'), { target: { value: 'machineDisplayed' } });
   expect(screen.getByLabelText('Set 2 Actual load')).toHaveValue('');
 });

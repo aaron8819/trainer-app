@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { draftDocument, role } from '../../trainer2-contracts/draft';
-import { catalog, catalogExercise } from './catalog';
+import { catalog, catalogExercise, equipmentOptions } from './catalog';
 import { createHypertrophyPlan, expandWorkoutDefaults, newRow } from './plan-builder';
 
 const label = z.string().trim().min(1).max(80);
@@ -29,6 +29,52 @@ export function programRequest(brief: string, context: string, evidence?: unknow
     JSON.stringify({ brief, context, evidence, catalog: catalog.map(e => [e.id, e.name, e.equipment, e.repBasis]) }),
     JSON.stringify(z.toJSONSchema(proposalSchema(context))),
   ].join('\n');
+}
+
+export const profileSchema = z.strictObject({
+  goals: z.string().max(1000).default(''), preferences: z.string().max(1000).default(''),
+  schedule: z.string().max(500).default(''), limitations: z.string().max(1000).default(''),
+  decisions: z.string().max(2000).default(''), minutes: z.int().positive().max(1440).nullable().default(null),
+  unavailable: z.array(z.enum(equipmentOptions)).default([]),
+  excluded: z.array(z.enum(catalog.map(e => e.id))).default([]),
+});
+export type TrainingProfile = z.infer<typeof profileSchema>;
+export class ConstraintConflict extends Error {}
+
+export function reviewProposal(raw: string, context: string, profile: TrainingProfile, brief: string) {
+  const warnings = new Set<string>();
+  const totals = new Map<string, number>();
+  const unavailable = new Set(profile.unavailable);
+  // Only explicit prohibitions. Never infer a medical restriction from prose.
+  for (const item of equipmentOptions) {
+    if (/^[a-z ]+$/i.test(item) && new RegExp('\\b(?:no|avoid|without) +' + item + 's?\\b', 'i').test(brief))
+      unavailable.add(item);
+  }
+  const minutes = profile.minutes ?? Number(brief.match(/\b(\d{1,3})[- ]*min(?:ute)?s?\b/i)?.[1]);
+  const draft = importProgram(raw, context);
+  for (const day of draft.builder!.workouts) {
+    let duration = 0, volume = 0;
+    for (const row of day.rows) {
+      const exercise = row.exercise;
+      if (exercise.kind !== 'catalogSnapshot') throw new Error('Invalid exercise');
+      if (profile.excluded.includes(exercise.catalogId) || exercise.equipment.some(e => unavailable.has(e)))
+        throw new ConstraintConflict(day.name + ' · ' + exercise.name + ' conflicts with an exercise or equipment exclusion.');
+      const rest = Number(row.prescription.restSeconds);
+      const reps = row.prescription.reps;
+      duration += 90 + 45 * row.sets + rest * (row.sets - 1);
+      volume += row.sets;
+      totals.set(exercise.name, (totals.get(exercise.name) ?? 0) + row.sets);
+      if (rest < 30 || rest > 360) warnings.add(exercise.name + ' · unusual rest (' + rest + ' seconds)');
+      if (reps.min < 4 || reps.max > 30) warnings.add(exercise.name + ' · review intensity and rep range');
+      if (row.sets >= 6) warnings.add(exercise.name + ' · high sets per session');
+    }
+    if (volume > 24 || day.rows.length === 1) warnings.add(day.name + ' · review session volume and exercise selection');
+    if (minutes && duration > minutes * 60) warnings.add(day.name + ' · estimated ' + Math.ceil(duration / 60) + ' minutes exceeds ' + minutes);
+  }
+  for (const [name, sets] of totals) if (sets >= 18) warnings.add(name + ' · ' + sets + ' sets per week before deload');
+  if (profile.limitations) warnings.add('Check each movement against your reported limitations: ' + profile.limitations);
+  if (profile.schedule) warnings.add('Check four weekly sessions against: ' + profile.schedule);
+  return { draft, warnings: [...warnings] };
 }
 
 export function importProgram(raw: string, context: string) {

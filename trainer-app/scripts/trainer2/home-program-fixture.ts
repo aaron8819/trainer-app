@@ -1,3 +1,6 @@
+import { discardEmptyExecution } from '../../src/lib/api/trainer2/discard-execution';
+import { addExercise } from '../../src/lib/api/trainer2/add-exercise';
+import { changeInstructions } from '../../src/lib/api/trainer2/instructions';
 import { recoveryDrill } from './stage3-recovery';
 import type { DraftDocument } from '../../src/lib/trainer2-contracts/draft';
 import assert from 'node:assert/strict';
@@ -128,7 +131,21 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     const advance=async()=>{const next=await readNextWorkout(reader!,principal,planId);return accepted(await advanceWeek(db!,principal,{...envelope(),commandType:'AdvanceWeek',target:{planId},expected:{planRevisionId:head!.revisionId,acceptedSequence:next.acceptedSequence,weekIndex:next.week.index,firstOccurrenceId:next.week.firstOccurrenceId},intent:{}}));};
     let open: { executionId: string } | null = null;
     if (!equipmentDraft && !emptyAccount) {
-      const first=await start(0);await finish(first.executionId);
+      const first=await start(0);
+      if (drill) {
+        const empty = (await readExecution(reader, principal, first.executionId))!;
+        accepted(await discardEmptyExecution(db, principal, { ...envelope(), commandType: 'DiscardEmptyExecution',
+          target: { executionId: first.executionId, occurrenceId: empty.initial.occurrence.id }, expected: reviewedResults(empty), intent: {} }));
+        await skip(0);
+        await admin.query(`
+          INSERT INTO "Exercise" (id,name,"jointStress") VALUES ('legacy-ex','Synthetic row','LOW');
+          INSERT INTO "Workout" (id,"userId","scheduledDate","completedAt",status)
+            SELECT 'legacy',id,now(),now(),'COMPLETED' FROM "User";
+          INSERT INTO "WorkoutExercise" (id,"workoutId","exerciseId","orderIndex","isMainLift") VALUES ('row','legacy','legacy-ex',1,true);
+          INSERT INTO "WorkoutSet" (id,"workoutExerciseId","setIndex","targetReps") VALUES ('target','row',1,9);
+          INSERT INTO "SetLog" (id,"workoutSetId","actualReps","actualLoad","actualRpe") VALUES ('log','target',8,72.5,8.5);
+        `);
+      } else await finish(first.executionId);
       if (loggerJourney) {
         const prior = await start(1), read = (await readExecution(reader!, principal, prior.executionId))!;
         const history = fixtureHistorySets(read.initial);
@@ -137,6 +154,9 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
           expected: { resultVersion: 0 }, intent: { result: history.result },
         }));
         if (qualify) {
+          accepted(await addExercise(db, principal, { ...envelope(), commandType: 'AddExercise',
+            target: { executionId: prior.executionId }, expected: { contentHash: read.contentHash },
+            intent: { catalogId: 't2:barbell-bench-press', sets: 1, reps: { min: 7, max: 9, basis: 'total' }, rir: '2', startingLoad: null } }));
           const saved = (await readExecution(reader!, principal, prior.executionId))!.results[0];
           accepted(await saveSetResult(db!, principal, {
             ...envelope(), commandType: 'CorrectSetResult', target: { executionId: prior.executionId, targetId: saved.targetId },
@@ -165,6 +185,10 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
       } finally { await copy.$disconnect(); }
     }
     if (drill) {
+      accepted(await changeInstructions(db, principal, { ...envelope(), commandType: 'ChangeInstructions', target: {},
+        expected: { instructionEpoch: 0 }, intent: { operation: 'AddRestriction', restriction: {
+          id: randomUUID(), revisionId: randomUUID(), catalogId: 't2:45-degree-back-extension',
+          instruction: 'Synthetic exclusion', planId, from: '2026-01-01T00:00:00.000Z', until: null, cleared: false } } }));
       await restoredRead('before');
       const original = await drill.inventory(admin, true);
       migrate();

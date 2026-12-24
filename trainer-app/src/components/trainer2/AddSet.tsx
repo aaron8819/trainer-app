@@ -1,4 +1,5 @@
 'use client';
+import { readResultDraft } from './result-storage';
 import { LoggerSheet } from './LoggerSheet';
 import { useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
@@ -18,7 +19,7 @@ export function AddSet({ label, execution, positionId, ownershipEpoch, locked, r
   useEffect(() => {
     alive.current = true;
     try {
-      const raw = sessionStorage.getItem(key);
+      const raw = readResultDraft(key);
       if (raw) {
         const command = addSetCommand.parse(JSON.parse(raw));
         if (command.originatingAccountId !== execution.initial.accountId || command.target.executionId !== execution.executionId || command.target.positionId !== positionId) throw new Error('Wrong addition');
@@ -35,21 +36,21 @@ export function AddSet({ label, execution, positionId, ownershipEpoch, locked, r
     if (flight.current) return;
     flight.current = true; setBusy(true);
     try {
-      sessionStorage.setItem(key, canonicalJson(command)); setPending(command);
+      localStorage.setItem(key, canonicalJson(command)); setPending(command);
       const response = await fetchWithRecovery('/api/trainer2/executions/add-set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: canonicalJson(command) }, () => alive.current);
       const { outcome } = addSetResponse.parse(await response.json());
       if (!alive.current) return;
       if (outcome.actionId !== command.actionId) throw new Error('Unbound addition');
       if (outcome.status !== 'Accepted') {
         await refresh();
-        sessionStorage.removeItem(key); setPending(null); setMessage('Workout or exercise changed. Your input is retained; review before adding again.'); return;
+        localStorage.removeItem(key); setPending(null); setMessage('Workout or exercise changed. Your input is retained; review before adding again.'); return;
       }
       if (!response.ok || outcome.result.executionId !== command.target.executionId || outcome.result.positionId !== positionId) throw new Error('Unbound addition');
       const latest = await refresh();
       if (!alive.current) return;
       const fact = latest.additions?.find(a => a.actionId === command.actionId);
       if (!fact || fact.content.target.id !== outcome.result.targetId || fact.content.ordinal !== outcome.result.ordinal || fact.contentHash !== outcome.result.contentHash) throw new Error('Unconfirmed addition');
-      sessionStorage.removeItem(key); setPending(null); setMessage('');
+      localStorage.removeItem(key); setPending(null); setMessage('');
       if (latest.lifecycle === 'Open') onAdded?.(latest);
     } catch { if (alive.current) setMessage('Set addition could not be confirmed. Check again with the original request.'); }
     finally { flight.current = false; if (alive.current) setBusy(false); }

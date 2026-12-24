@@ -89,4 +89,6 @@ Archived roadmap/design logs:
 
 Trainer2 future-only back-extension updates: [Pending exercise amendments](architecture/trainer2/PENDING_EXERCISE_AMENDMENTS.md).
 
+[Stage 5 remediation and release gates](architecture/trainer2/STAGE_5.md) · [Dotty feasibility](architecture/trainer2/STAGE_5_DOTTY.md)
+
 [Stage 3 engineering evidence and release gates](architecture/trainer2/STAGE_3_READINESS.md) · [Physical iPhone checklist](architecture/trainer2/STAGE_3_IPHONE.md)

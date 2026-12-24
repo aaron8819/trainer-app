@@ -20,7 +20,7 @@ export function backExtensionAmendment(document: z.infer<typeof savedDraftDocume
   return { policyVersion: AMENDMENT_POLICY, replacements: positions.map(selected => {
     const p = document.occurrences.find(o => o.id === selected.occurrenceId)?.positions.find(p => p.id === selected.positionId);
     if (!p || p.exercise.kind !== 'catalogSnapshot' || p.exercise.catalogId !== BODYWEIGHT_BACK_EXTENSION) throw new Error('INVALID_AMENDMENT_POSITION');
-    return { ...selected, exercise, targets: p.targets.map(t => ({ ...t, measurement: null })) };
+    return { ...selected, exercise, targets: p.targets.map(t => ({ ...swapPrescription(p.exercise, exercise, t), id: t.id })) };
   }) };
 }
 

@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { performedResult, savedSetResult, resultMutationCommand, setResultResponse,
   type PerformedResult, type SavedSetResult, type SetResultCommand } from '@/lib/trainer2-contracts/set-results';
 import { canonicalJson } from '@/lib/trainer2-contracts/canonical-json';
+import { DraftRecovery } from './DraftRecovery';
 import { readResultDraft, replaceResultDraft } from './result-storage';
 import { fetchWithRecovery } from './request-recovery';
 import type { DraftDocument } from '@/lib/trainer2-contracts/draft';
@@ -217,7 +218,13 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
       setRecovery('unreadable');
       setMessage('The retained result request could not be read. Keep this page open and recover browser storage before saving.');
     }
-    return () => { alive.current = false; };
+    // A legacy tab or a manual storage change can bypass the workout lock.
+    const changed = (event: StorageEvent) => {
+      if ((event.key === key || event.key === null) && event.storageArea === localStorage &&
+          localStorage.getItem(key) !== retainedRaw.current) setRecovery('unreadable');
+    };
+    window.addEventListener('storage', changed);
+    return () => { alive.current = false; window.removeEventListener('storage', changed); };
     // Execution and target identity key this row for its lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -439,6 +446,8 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
       Review unconfirmed save · {exercise?.name} · Set {number}
     </button>;
   }
+  if (recovery === 'unreadable') return <div><p>{exercise?.name} · Set {number} · Confirmed: {resultLabel(saved?.result ?? null)}</p>
+    <DraftRecovery storageKey={key} /></div>;
   if (!active || (retainedOnly && !draft)) return notice || null;
   const compact = (!skipped || !!saved || reopening || !!draft) && !historical && !readOnly && !!prescription && (activePanel || !saved);
   const f = draft?.form ?? (compact ? initialForm() : undefined);
@@ -457,6 +466,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
     (historyLoad.kind !== 'externalLoad' ||
       (historyLoad.convention === f.convention && historyLoad.zeroMeaning === f.zeroMeaning))
     ? startingPounds(historyLoad) : null;
+  const effortLabel = f?.rirSource === 'reported' ? 'RIR reported' : f?.rirSource === 'inherited' ? 'RIR target' : 'RIR unknown source';
   const summaryId = `log-summary-${executionId}-${targetId}`;
   const hintId = `starting-load-${executionId}-${targetId}`;
   const perSideLabel = exercise?.kind === 'catalogSnapshot' &&
@@ -481,7 +491,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
   const plateGuide = platesOpen && <PlateGuide weight={f?.load ?? ''} rack={rack}
     onApply={(total,equipment) => { onRack?.(equipment); change('load',String(total)); setPlatesOpen(false); }} />;
   const feedback = busy && draft?.pending ? 'Saving…' : message ||
-    (pilot?.recover && draft?.pending ? 'Save unconfirmed. Retry uses the original request.' : '');
+    (draft?.pending ? 'Save unconfirmed. Retry uses the original request.' : draft ? 'Unsaved local input' : '');
   const options = (draft || compact) && f ? (<fieldset disabled={disabled} className={styles.setOptions}><details className="text-sm"><summary className="min-h-11 cursor-pointer py-2 text-slate-500"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 3 .7-1h4.6L15 3l.5 2 2 .9 1.9-.6 2.3 4-.9 1.5v2.4l.9 1.5-2.3 4-1.9-.6-2 .9-.5 2-.7 1H9.7L9 21l-.5-2-2-.9-1.9.6-2.3-4 .9-1.5v-2.4l-.9-1.5 2.3-4 1.9.6 2-.9Z"/><circle cx="12" cy="12" r="3"/></svg>Set options</summary>
         <div className="grid grid-cols-2 gap-2">
 
@@ -552,7 +562,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
         </div></div>
         {!['unspecified', 'bodyweight'].includes(f.kind) ? <div>
           {loadCaption}<div className={styles.valueControl}><button type="button" className={stepControl} aria-label="Decrease load by 1 lb" onClick={() => adjust('load', -1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12" /></svg></button><div className={styles.valueReadout}><input className={fieldControl} aria-label={`Set ${number} Actual load`} aria-describedby={`${targetId}-load-unit${suggestedLoad !== null ? ` ${hintId}` : ''}`} inputMode="decimal" value={f.load} onFocus={e => e.currentTarget.select()} onChange={e => change('load', e.target.value)} /><span id={`${targetId}-load-unit`}>lb</span></div><button type="button" className={stepControl} aria-label="Increase load by 1 lb" onClick={() => adjust('load', 1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 12h12M12 6v12" /></svg></button></div>
-          {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Suggested starting load: <strong>{suggestedLoad} lb</strong> <span>· Last time</span></p>}
+          {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Last compatible working load: <strong>{suggestedLoad} lb</strong> <span>· history only</span></p>}
 <div className={styles.increments}>{[-10, -5, 5, 10].map(delta => <button type="button" key={delta} className={stepControl} aria-label={(delta < 0 ? 'Decrease' : 'Increase') + ' load by ' + Math.abs(delta) + ' lb'} onClick={() => adjust('load', delta)}>{delta < 0 ? '−' : '+'}{Math.abs(delta)}</button>)}</div><button className="min-h-11 px-1 text-sm underline" type="button" onClick={() => change('load', '')}>Clear weight</button>
 
 
@@ -564,8 +574,8 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
 
       {loadTip && <p className="text-sm text-slate-600">{loadTip}</p>}
       <div ref={actionBar} className={activePanel ? styles.actions : 'flex flex-wrap gap-2'}>
-      {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button aria-describedby={activePanel && studioEnabled && !saved && !draft?.base && !draft?.pending ? summaryId : undefined} className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || ((pilot ? !saved?.result : !draft?.base && !saved) && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel && studioEnabled ? <>{pilot && <span aria-hidden="true">✓　</span>}Log set<span aria-hidden="true"> {number}{f.reps && <small className="ml-3 font-medium">{f.load && f.load + ' × '}{f.reps}{f.rir !== '' && ' · ' + f.rir + ' RIR'}</small>}</span>
-        <span hidden id={summaryId}>{'Set ' + number + '. '}{f.reps && (f.load ? f.load + ' lb for ' : '') + f.reps + ' reps.'}{f.rir !== '' && ' ' + f.rir + ' RIR.'}</span></> : activePanel ? 'Log set' : 'Record set'}</button>}
+      {draft?.conflict ? <><button className={control} onClick={() => void reviewLatest()}>Review latest result</button>{reviewed && <div><p>Latest: {resultLabel(reviewed.latest?.result ?? null)}</p><button className={control} onClick={() => { store({ ...draft, ...(assignment ? { assignment } : {}), base: reviewed.latest, conflict: false }); setReviewed(null); setMessage('Input retained. Save only if this is your intended correction.'); }}>{draft.assignment && assignment && canonicalJson(draft.assignment) !== canonicalJson(assignment) ? `Use ${exercise?.name ?? "this exercise"} for my retained input` : "Use latest result for my correction"}</button></div>}</> : <button aria-describedby={activePanel && studioEnabled && !saved && !draft?.base && !draft?.pending ? summaryId : undefined} className={activePanel ? 'min-h-11 rounded-full bg-black px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40' : control} disabled={disabled || ((pilot ? !saved?.result : !draft?.base && !saved) && f.reps === '')} onClick={() => { if (!currentDraft.current) begin(); save(); }}>{busy && draft?.pending ? 'Saving…' : (draft ? draft.base : saved) ? activePanel ? 'Update set' : 'Save correction' : activePanel && studioEnabled ? <>{pilot && <span aria-hidden="true">✓　</span>}Log set<span aria-hidden="true"> {number}{f.reps && <small className="ml-3 font-medium">{f.load && f.load + ' × '}{f.reps}{f.rir !== '' && ' · ' + f.rir + ' ' + effortLabel}</small>}</span>
+        <span hidden id={summaryId}>{'Set ' + number + '. '}{f.reps && (f.load ? f.load + ' lb for ' : '') + f.reps + ' reps.'}{f.rir !== '' && ' ' + f.rir + ' ' + effortLabel + '.'}</span></> : activePanel ? 'Log set' : 'Record set'}</button>}
       {pilot && !draft?.pending && !draft?.conflict && <>
         {draft ? <button type="button" onClick={cancel}>Discard draft</button> :
           !saved && !skipped && <button type="button" onClick={skip}>Skip set</button>}
@@ -586,7 +596,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
           {opening && !saved && !draft && exercise?.kind === 'catalogSnapshot' && f.kind === exercise.loadKind &&
             (f.kind !== 'externalLoad' || f.convention === exercise.convention) &&
             <button className="min-h-11 underline" type="button" onClick={() => change('load', opening)}>Use chosen {opening} lb</button>}
-          {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Suggested starting load: <strong>{suggestedLoad} lb</strong> <span>· Last time</span></p>}
+          {suggestedLoad !== null && <p id={hintId} className={styles.startingLoadHint}>Last compatible working load: <strong>{suggestedLoad} lb</strong> <span>· history only</span></p>}
           <div className={styles.increments}>{[-10,-5,5,10].map(delta => <button type="button" key={delta} className={stepControl} aria-label={(delta < 0 ? 'Decrease' : 'Increase') + ' load by ' + Math.abs(delta) + ' lb'} onClick={() => adjust('load',delta)}>{delta < 0 ? '−' : '+'}{Math.abs(delta)}</button>)}</div>
           <button className="min-h-11 px-1 text-sm underline" type="button" onClick={() => change('load','')}>Clear weight</button>
 

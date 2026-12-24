@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { validateExecutionRead } from '@/lib/trainer2-contracts/execution';
+import { coachingContext } from './coaching-context';
 import { trainingEvidence } from '@/lib/engine/trainer2/workout-review';
 import { Exchange } from './WorkoutReviewExchange';
 import { ProgramRequest } from './ProgramExchange';
@@ -19,9 +19,9 @@ export function HistoryExchange({ accountId, plans }: { accountId: string; plans
   const choices = [{ label: 'Training history across programs · latest 20 workouts', sessions: all.slice(-20) }];
   for (const plan of plans) {
     if (!plan.sessions?.length) continue;
-    const sessions = [...plan.sessions].reverse();
+    const sessions = plan.sessions.slice(0, 20).reverse();
     const label = plan.name + ' · ' + sessions[0].date.slice(0,10);
-    choices.push({ label: 'Block review · ' + label, sessions });
+    choices.push({ label: 'Block review (up to 20) · ' + label, sessions });
     for (const week of new Set(sessions.map(s => s.week))) {
       choices.push({ label: 'Weekly review · ' + label + ' · ' + week, sessions: sessions.filter(s => s.week === week) });
     }
@@ -32,15 +32,7 @@ export function HistoryExchange({ accountId, plans }: { accountId: string; plans
     setError('');
     setData(undefined);
     try {
-      const rows = [];
-      for (const session of selected.sessions) {
-        const response = await fetch('/api/trainer2/executions/' + session.id + '?view=results', { cache: 'no-store' });
-        if (!response.ok) throw new Error();
-        const row = await validateExecutionRead(await response.json(), accountId, session.id);
-        if (row.initial.planId !== session.planId) throw new Error();
-        rows.push(row);
-      }
-      setData(await trainingEvidence(selected.label, rows));
+      setData(await coachingContext(accountId, selected.label, choice === 0 ? 'latest' : selected.sessions.map(s => s.id)));
     } catch { setError('Could not verify every workout. Reload and try again.'); }
     finally { setBusy(false); }
   }
@@ -53,9 +45,9 @@ export function HistoryExchange({ accountId, plans }: { accountId: string; plans
     <button className="min-h-11 underline" disabled={busy} onClick={prepare}>{busy ? 'Checking workouts…' : 'Prepare finished workouts'}</button>
     <p role="status">{error}</p>
     {data && <>
-      <p>Includes dates, program and exercise names, equipment setup labels, targets and performance. Missing workouts are excluded.</p>
-      <Exchange key={data.context} evidence={data} accountId={accountId} />
-      <ProgramRequest accountId={accountId} sessions={selected.sessions} evidence={data} />
+      <p>Includes dates, program and exercise names, equipment setup labels, targets and performance. Includes schedules for represented programs, substitutions and device reflections. Only selected sessions include set results.</p>
+      <Exchange key={data.context} evidence={data} accountId={accountId} refresh={() => coachingContext(accountId, selected.label, choice === 0 ? 'latest' : selected.sessions.map(s => s.id))} />
+      <ProgramRequest accountId={accountId} sessions={choice === 0 ? undefined : selected.sessions} evidence={data} />
     </>}
   </details>;
 }

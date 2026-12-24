@@ -19,6 +19,9 @@ function accepted(body: string) {
     acceptedSequence: '3', result: { ...c.target, revisionId: c.expected.planRevisionId, planCompleted: false } } };
 }
 async function confirm() { const button = await screen.findByRole('button', { name: 'Skip workout' }); await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button); fireEvent.click(screen.getByRole('button', { name: 'Confirm skip' })); }
+Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+  request: (_key: string, _options: unknown, callback: () => Promise<void>) => callback(),
+} });
 beforeEach(() => { sessionStorage.clear(); vi.resetAllMocks(); vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

@@ -12,7 +12,7 @@ export function recoveryDrill(artifact: string, bin: string, connection: string,
   assert(url.hostname === '127.0.0.1' && /^trainer2_disposable_[0-9a-f]{8}$/.test(database));
   const dir = resolve(artifact, 'baseline');
   cpSync('prisma/migrations', resolve(dir, 'migrations'), {
-    recursive: true, filter: p => !/[\\/]20261223\d+_trainer2_/.test(p),
+    recursive: true, filter: p => !/[\\/]2026122[34]\d+_trainer2_/.test(p),
   });
   const config = resolve(dir, 'prisma.config.ts');
   writeFileSync(config, 'export default ' + JSON.stringify({
@@ -41,6 +41,12 @@ export function recoveryDrill(artifact: string, bin: string, connection: string,
     const copy = new Pool({ connectionString: connection.replace('/' + database, '/' + restored) });
     try {
       assert.deepEqual(await inventory(copy), expected);
+      const legacy = await copy.query(`SELECT s."targetReps", l."actualReps", l."actualLoad", l."actualRpe", e.name
+        FROM "SetLog" l JOIN "WorkoutSet" s ON s.id=l."workoutSetId"
+        JOIN "WorkoutExercise" x ON x.id=s."workoutExerciseId"
+        JOIN "Exercise" e ON e.id=x."exerciseId" JOIN "Workout" w ON w.id=x."workoutId"
+        JOIN "Trainer2Owner" o ON o."accountId"=w."userId" WHERE w.status='COMPLETED' AND l.id='log'`);
+      assert.deepEqual(legacy.rows, [{ targetReps: 9, actualReps: 8, actualLoad: 72.5, actualRpe: 8.5, name: 'Synthetic row' }]);
       const actions = await copy.query('SELECT "accountId" FROM "Trainer2AccountTrainingState"');
       for (const row of actions.rows) await copy.query('SELECT trainer2_check_acceptance($1)', [row.accountId]);
       writeFileSync(resolve(artifact, phase + '-restore.json'), JSON.stringify({

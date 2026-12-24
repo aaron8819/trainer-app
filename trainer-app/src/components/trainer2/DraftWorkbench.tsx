@@ -2,6 +2,7 @@
 import { studioEnabled } from './studio';
 import { useEffect, useRef, useState } from 'react';
 import { draftDocument, createDraftCommand, editDraftCommand, type DraftDocument, type DraftCommand } from '@/lib/trainer2-contracts/draft';
+import { ProgramHistory } from './ProgramHistory';
 import { ProgramExchange } from './ProgramExchange';
 import { createHypertrophyPlan, nextBlockDraft, repairBuilderMetadata } from '@/lib/engine/trainer2/plan-builder';
 import { readSavedDocument, validateWorkoutDefaults } from '@/lib/engine/trainer2/planning';
@@ -230,7 +231,7 @@ function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', vi
   }
   if (active && loaded && form && loaded.state.lifecycle !== 'Active' && loaded.state.lifecycle !== 'Completed') return <main className="min-h-screen bg-[#f6f5f1] px-4 py-8 text-slate-900"><div className="mx-auto max-w-4xl space-y-5">
     <h1 className="text-3xl font-semibold">{form.name}</h1><p role="status" className="rounded-2xl bg-[#dce7ca] p-5">{loaded.state.lifecycle === 'ConcludedEarly' ? 'Program ended early' : 'Program ' + loaded.state.lifecycle.toLowerCase()}. Starting workouts and advancing weeks are unavailable in this state. Saved prescriptions remain inspectable. Pause/resume controls are not supported by the released application.</p>
-    <a className={control} href="/trainer2?view=program">Previous programs</a><DraftReview intent={form} /><a className={control} href="/trainer2/dev/drafts?view=builder">Create a new draft</a>
+    <a className={control} href="/trainer2?view=program">Previous programs</a>{loaded.state.lifecycle === 'ConcludedEarly' && <ProgramHistory planId={loaded.planId} accountId={accountId} />}<h2>Original saved prescription</h2><DraftReview intent={form} /><a className={control} href="/trainer2/dev/drafts?view=builder">Create a new draft</a>
   </div></main>;
   if (active && loaded && form) return <TrainingHomeFrame>
     <Workout key={accountId + ':' + loaded.planId} accountId={accountId} ownershipEpoch={ownershipEpoch} planId={loaded.planId} document={form} studioView={view === 'program' ? undefined : view} program={view === 'program'} />

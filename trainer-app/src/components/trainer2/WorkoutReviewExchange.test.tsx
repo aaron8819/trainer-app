@@ -4,6 +4,11 @@ import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { createHypertrophyPlan } from '@/lib/engine/trainer2/plan-builder';
 import { WorkoutReviewExchange } from './WorkoutReviewExchange';
 
+vi.mock('@/lib/trainer2-contracts/execution', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/trainer2-contracts/execution')>(),
+  validateExecutionRead: async (value: ExecutionRead) => value,
+}));
+
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
 it('copies a private workout request and restores a cited review as text without sending commands', async () => {
@@ -17,7 +22,7 @@ it('copies a private workout request and restores a cited review as text without
         targets: position.targets.map((t, i) => ({ id: 'set-' + i, sourceTargetId: t.id })) }] },
     results: [],
   } as unknown as ExecutionRead;
-  const writeText = vi.fn().mockResolvedValue(undefined), fetch = vi.fn();
+  const writeText = vi.fn().mockResolvedValue(undefined), fetch = vi.fn(async () => Response.json(execution));
   vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   function mount() {
@@ -37,11 +42,11 @@ it('copies a private workout request and restores a cited review as text without
   }] });
   fireEvent.change(screen.getByRole('textbox'), { target: { value: response } });
   fireEvent.click(screen.getByText('Save review on this device'));
-  expect(screen.getByText(/Review saved/)).toBeVisible();
+  expect(await screen.findByText(/Review saved/)).toBeVisible();
   view.unmount();
   mount();
   expect(await screen.findByText('No reps recorded')).toBeVisible();
   expect(screen.getByText(/<img src=x/)).toBeVisible();
   expect(document.querySelector('img')).toBeNull();
-  expect(fetch).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/trainer2/executions/session?view=results', { cache: 'no-store' });
 });

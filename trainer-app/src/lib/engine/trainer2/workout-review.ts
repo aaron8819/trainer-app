@@ -47,7 +47,7 @@ export function workoutEvidence(execution: ExecutionRead) {
   };
 }
 
-export async function trainingEvidence(scope: string, sessions: ExecutionRead[]) {
+export async function trainingEvidence(scope: string, sessions: ExecutionRead[], details?: unknown) {
   if (!sessions.length || sessions.some(s => s.initial.accountId !== sessions[0].initial.accountId) ||
     new Set(sessions.map(s => s.executionId)).size !== sessions.length) throw new Error('Invalid history');
   const plans = [...new Set(sessions.map(s => s.initial.planId))];
@@ -55,9 +55,9 @@ export async function trainingEvidence(scope: string, sessions: ExecutionRead[])
     ...position, session: i + 1, program: plans.indexOf(session.initial.planId) + 1,
     startedAt: session.initial.startedAt, week: session.initial.stage.name, workout: session.initial.occurrence.name,
   })));
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({ scope, positions })));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({ scope, positions, details })));
   const context = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
-  return { scope, context, positions };
+  return { scope, context, positions, details };
 }
 
 export type Evidence = ReturnType<typeof workoutEvidence> | Awaited<ReturnType<typeof trainingEvidence>>;

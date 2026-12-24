@@ -9,6 +9,10 @@ import { currentAssignment, replacementContent } from '@/lib/engine/trainer2/exe
 import { catalog } from '@/lib/engine/trainer2/catalog';
 import { createHypertrophyPlan } from '@/lib/engine/trainer2/plan-builder';
 
+// jsdom has no Web Locks. The persistent browser journey exercises real contention.
+Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+  request: (_key: string, _options: unknown, callback: () => Promise<void>) => callback(),
+} });
 const accountId = 'synthetic-workout-account';
 const planId = randomUUID(), revisionId = randomUUID();
 const occurrence = createHypertrophyPlan().occurrences[0];
@@ -34,7 +38,7 @@ describe('Add set recovery', () => {
     fireEvent.click(await screen.findByRole('button',{name:'Check addition again'}));
     await waitFor(() => expect(screen.queryByRole('button',{name:'Check addition again'})).toBeNull());
     expect(fetch.mock.calls[1][1].body).toBe(body);expect(onAdded).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem(`trainer2-add-set:${accountId}:${x.executionId}:${positionId}`)).toBeNull();
+    expect(localStorage.getItem(`trainer2-add-set:${accountId}:${x.executionId}:${positionId}`)).toBeNull();
   });
   it('does not announce or select an addition until authoritative readback confirms it', async () => {
     const x=activeFixture(),positionId=x.initial.positions[0].id,onAdded=vi.fn();
@@ -169,7 +173,7 @@ describe('Workout start consumer', () => {
     const check = await screen.findByRole('button', { name: 'Check again' }); fireEvent.click(check); expect(fetch).toHaveBeenCalledTimes(2);
     const command = fetch.mock.calls[1][1].body;
     finish(response({ invalid: 'response' })); await waitFor(() => expect(check).not.toBeDisabled());
-    expect(sessionStorage.getItem(`trainer2-start:${accountId}:${planId}`)).toBe(command);
+    expect(localStorage.getItem(`trainer2-start:${accountId}:${planId}`)).toBe(command);
     first.unmount(); fetch.mockResolvedValueOnce(response(next)).mockResolvedValueOnce(response({ error: 'temporary' }, 503));
     render(<Workout accountId={accountId} ownershipEpoch={0} planId={planId} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Check again' }));
@@ -185,7 +189,7 @@ describe('Workout start consumer', () => {
     view.rerender(<Workout key={other} accountId={accountId} ownershipEpoch={0} planId={other} />);
     await screen.findByRole('heading', { name: 'Other workout' });
     finish(response({ outcome: { status: 'Accepted' } })); await waitFor(() => expect(screen.queryByText(/could not be confirmed/)).not.toBeInTheDocument());
-    expect(sessionStorage.getItem(`trainer2-start:${accountId}:${planId}`)).not.toBeNull();
+    expect(localStorage.getItem(`trainer2-start:${accountId}:${planId}`)).not.toBeNull();
   });
   it('renders valid zero, optional per-side work and unspecified values distinctly', () => {
     const workout = structuredClone(occurrence); workout.positions = [workout.positions[0]];
@@ -961,7 +965,8 @@ it('identifies unreadable input on an inactive set and reviews it without cleari
   expect(finish).toHaveAccessibleDescription(/Set 2 · Entry unreadable/);
   expect(screen.getByLabelText('Set 1 Actual reps')).toBeEnabled();
   fireEvent.click(review);
-  expect(screen.getByLabelText('Set 2 Actual reps')).toBeDisabled();
+  expect(screen.queryByLabelText('Set 2 Actual reps')).toBeNull();
+  expect(screen.getByLabelText('Retained device input')).toHaveValue('{');
   expect(screen.getByText(/retained result request could not be read/)).toBeVisible();
   expect(finish).toBeDisabled();
   expect(localStorage.getItem(key)).toBe('{');

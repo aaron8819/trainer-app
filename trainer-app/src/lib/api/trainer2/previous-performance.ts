@@ -53,7 +53,6 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
   const current = preview ?? await readExecution(tx, principal, executionId);
   if (!current) return null;
   const previous: NonNullable<ExecutionRead['previous']> = [];
-  const sources = new Map<string, { initial: ExecutionRead['initial']; session: { deload: boolean | null } }>();
   const firstSetLoads: NonNullable<ExecutionRead['firstSetLoads']> = [];
   const setOptions: NonNullable<ExecutionRead['setOptions']> = [];
   const optionPositions = effectiveOccurrence(current).positions;
@@ -83,6 +82,7 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
         }
       }
     }
+    let loadEligible: boolean | undefined;
     for (const position of wanted.filter(p => !ambiguous.has(p.id))) {
       const decision = resolvePreviousPosition(position, effectiveOccurrence(source).positions, planId, source.initial.planId);
       if (decision.status === 'ambiguous') { ambiguous.add(position.id); continue; }
@@ -108,8 +108,13 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
             compatibleStartingLoad(m, target, position.exercise, setup) ? [saved] : [];
         })[0];
         if (result) {
-          firstSetLoads.push({ positionId: position.id, executionId: source.executionId, result });
-          if (source.initial.revisionId) sources.set(source.executionId, { initial: source.initial, session: { deload: null } });
+          if (loadEligible === undefined) {
+            const session = { deload: null as boolean | null };
+            if (source.initial.revisionId) await markDeloads(tx, principal, [{ initial: source.initial, session }]);
+            loadEligible = session.deload !== true;
+          }
+          // Keep the latest comparison, but keep searching for a normal working load.
+          if (loadEligible) firstSetLoads.push({ positionId: position.id, executionId: source.executionId, result });
         }
         // If the most recent confirmed custom setup has no comparable working
         // mass, leave the field blank rather than reaching past a setup change.
@@ -127,6 +132,5 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
     }
     if (optionPositions.every(p => optionsResolved.has(p.id) || !current.initial.planId) && wanted.every(p => ambiguous.has(p.id) || (previous.some(h => h.positionId === p.id) && (customSuggestionResolved.has(p.id) || firstSetLoads.some(h => h.positionId === p.id))))) break;
   }
-  await markDeloads(tx, principal, [...sources.values()]);
-  return { ...current, previous, firstSetLoads: firstSetLoads.filter(row => !sources.get(row.executionId)?.session.deload), setOptions };
+  return { ...current, previous, firstSetLoads, setOptions };
 }

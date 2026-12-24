@@ -206,6 +206,12 @@ async function history(fixture: Fixture | DatabaseJourney) {
   const source = await readExecution(reader, principal, read.firstSetLoads[0].executionId);
   assert.equal(source?.initial.planId, planId);
   if (process.argv.includes('--qualify')) {
+    const schedule = (await readTrainingEvidence(reader, principal, { planId })).programs[0].schedule;
+    assert.equal(schedule.find(day => day.executionId === source!.executionId)?.deload, false);
+    assert.equal(schedule.find(day => day.executionId === read.previous?.[0].executionId)?.deload, true);
+    fixture.pass('Last deload stayed visible while prefill used the earlier compatible working load');
+  }
+  if (process.argv.includes('--qualify')) {
     const target = { executionId: started.executionId, positionId: read.initial.positions[0].id };
     const intent = { restoreOriginal: false, catalogId: 't2:barbell-bench-press' };
     const { contentHash, assignment, instructionEpoch, effectiveHash } = await previewExerciseSwap(reader, principal, { ...target, intent });

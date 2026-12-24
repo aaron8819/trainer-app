@@ -190,7 +190,7 @@ export async function setOptionsJourney({ page, base, artifact, planId: previous
   await page.goto(`${base}/trainer2/dev/executions/${calfWeekTwo.executionId}`);
   await expect(active.getByLabel('Set 1 Actual load', { exact: true })).toHaveValue('130');
   await expect(active.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('');
-  await expect(active.getByText(/Suggested starting load:/)).toContainText('130 lb');
+  await expect(active.getByText(/Last compatible working load:/)).toContainText('130 lb');
   await page.screenshot({ path: resolve(artifact, 'custom-starting-load-390.png'), fullPage: false });
   await active.getByRole('button', { name: 'History', exact: true }).click();
   const calfTable = page.getByRole('dialog', { name: 'Exercise history' }).getByRole('table', { name: /Results for Lower A/ });

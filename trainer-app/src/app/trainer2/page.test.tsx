@@ -47,8 +47,9 @@ it('preserves intentional Program list access even with an active plan', async (
     'text/html');
   expect(document.querySelector('h1')?.textContent).toBe('Program');
   expect(fixture.home).toHaveBeenCalledExactlyOnceWith(db, principal, 'program');
-  expect(document.querySelector('a')?.getAttribute('href'))
+  expect(document.querySelector('[aria-label="Current programs"] a')?.getAttribute('href'))
     .toBe(`/trainer2/dev/drafts?planId=${active.id}&view=program`);
+  expect(document.querySelector('a[download]')?.getAttribute('href')).toBe('/api/trainer2/export');
 });
 
 it('redirects an unauthorized or expired session to auth before reading any plan', async () => {

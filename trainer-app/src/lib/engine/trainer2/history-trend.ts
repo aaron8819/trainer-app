@@ -6,7 +6,7 @@ export function historyTrend(sessions: ExerciseHistoryRead['sessions']) {
   let baseline: string | undefined;
   for (const session of sessions.slice(0, 3)) {
     const first = session.sets.find(set => set.number === 1)?.result;
-    if (session.deload !== false || !first?.reps || first.rir === null ||
+    if (session.deload !== false || !first?.reps || first.rirSource !== 'reported' || first.rir === null ||
         first.measurement?.kind !== 'externalLoad') break;
     const { value, unit, convention, zeroMeaning } = first.measurement;
     const key = [value, unit, convention, zeroMeaning, first.reps.basis].join('/');

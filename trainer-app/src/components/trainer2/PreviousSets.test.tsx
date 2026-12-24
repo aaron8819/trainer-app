@@ -49,7 +49,7 @@ it('shares the last finished workout, preserves set numbers and hides unrelated 
   const rows = within(tables[0]).getAllByRole('row');
   expect(rows).toHaveLength(3);
   const cells = (row: HTMLElement) => Array.from(row.children, cell => cell.textContent);
-  expect(cells(rows[1])).toEqual(['1', '47.5 lb per implement', '12', '0']);
+  expect(cells(rows[1])).toEqual(['1', '47.5 lb per implement', '12', '0 (unconfirmed)']);
   expect(cells(rows[2])).toEqual([String(positions[0].targets.length + 1), '—', '7 per side', '—']);
   expect(tables[1]).toHaveTextContent('30 lb assistance');
   expect(fetch).toHaveBeenCalledWith('/api/trainer2/executions/saved?view=insights', expect.objectContaining({ cache: 'no-store' }));

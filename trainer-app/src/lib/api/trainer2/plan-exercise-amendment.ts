@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { amendPendingExerciseCommand, amendmentPreviewRequest, amendmentContent } from '../../trainer2-contracts/plan-exercise-amendment';
-import { amendedOccurrence, backExtensionAmendment, pendingBackExtensionPositions } from '../../engine/trainer2/plan-exercise-amendment';
+import { seriesAmendment, prescriptionAmendment, amendedOccurrence, backExtensionAmendment, pendingBackExtensionPositions } from '../../engine/trainer2/plan-exercise-amendment';
 import { restrictionIssues } from '../../engine/trainer2/instructions';
 import { activeSource } from './execution';
 import { readPlanAmendments } from './plan-amendments-read';
@@ -17,9 +17,22 @@ export async function previewPendingExerciseAmendment(tx: Prisma.TransactionClie
   const effective = { ...intent, occurrences: intent.occurrences.map(o => amendedOccurrence(o, amendments.contents)) };
   const resolution = await readOccurrenceResolution(tx, principal.accountId, request.planId);
   const started = await tx.trainer2Execution.findMany({ where: { accountId: principal.accountId, planId: request.planId }, select: { occurrenceId: true } });
-  const eligible = pendingBackExtensionPositions(effective, new Set([...resolution.resolvedIds, ...started.map(e => e.occurrenceId)]));
+  const unavailable = new Set([...resolution.resolvedIds, ...started.map(e => e.occurrenceId)]);
+  const eligible = 'catalogId' in request.intent ? pendingBackExtensionPositions(effective, unavailable)
+    : effective.occurrences.flatMap(o => unavailable.has(o.id) ? [] : o.positions.filter(p => p.targets.some(t => t.classification === 'working'))
+      .map(p => ({ occurrenceId: o.id, positionId: p.id })));
   if (request.intent.positions.some(p => !eligible.some(e => e.occurrenceId === p.occurrenceId && e.positionId === p.positionId))) throw new CommandFailure('POSITION_NOT_PENDING', true);
-  const content = amendmentContent.parse(backExtensionAmendment(effective, request.intent.positions));
+  const version = (amendments.binding?.version ?? 0) + 1;
+  const targetId = (position: string, ordinal: number) => {
+    const hex = integrityHash([revision.id, position, version, ordinal].join(':'));
+    return [hex.slice(0, 8), hex.slice(8, 12), '8' + hex.slice(13, 16), 'a' + hex.slice(17, 20), hex.slice(20, 32)].join('-');
+  };
+  let content;
+  try {
+    content = amendmentContent.parse('series' in request.intent ? seriesAmendment(effective, request.intent, targetId)
+      : 'min' in request.intent ? prescriptionAmendment(effective, request.intent)
+      : backExtensionAmendment(effective, request.intent.positions));
+  } catch { throw new CommandFailure('INVALID_AMENDMENT_POSITION', true); }
   const instructions = await readInstructions(tx, principal.accountId);
   const changed = { ...effective, occurrences: effective.occurrences.map(o => amendedOccurrence(o, [content])) };
   if (restrictionIssues(instructions.document, request.planId, changed, new Date().toISOString(), revision.id)

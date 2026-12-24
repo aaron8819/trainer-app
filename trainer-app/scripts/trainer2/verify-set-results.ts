@@ -195,7 +195,7 @@ export async function verifySetResults(db: PrismaClient, reader: PrismaClient, o
     await first.getByRole('button', { name: 'Save correction' }).click(); await expect(first.getByText(/^Saved v3: 10 reps/)).toBeVisible();
     await tab.getByRole('button', { name: 'Refresh saved results' }).click(); await expect(otherRow.getByText(/^Saved v3:/)).toBeVisible();
     await otherRow.getByRole('button', { name: 'Save correction' }).click(); await expect(otherRow.getByRole('button', { name: 'Review latest result' })).toBeVisible();
-    assert.equal(JSON.parse((await tab.evaluate(() => Object.entries(sessionStorage).find(([k]) => k.startsWith('trainer2-result:'))?.[1]))!).base.version, 2);
+    assert.equal(JSON.parse((await tab.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('trainer2-result:'))?.[1]))!).base.version, 2);
     await expect(otherRow.getByLabel('Set 1 Actual reps', { exact: true })).toHaveValue('11');
     await otherRow.getByRole('button', { name: 'Review latest result' }).click(); await otherRow.getByRole('button', { name: 'Use this version for my correction' }).click();
     await otherRow.getByRole('button', { name: 'Save correction' }).click(); await expect(otherRow.getByText(/^Saved v4: 11 reps/)).toBeVisible();

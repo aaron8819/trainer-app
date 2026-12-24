@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createHypertrophyPlan } from './plan-builder';
 import { catalog, catalogExercise } from './catalog';
-import { amendedOccurrence, backExtensionAmendment, pendingBackExtensionPositions, BODYWEIGHT_BACK_EXTENSION } from './plan-exercise-amendment';
+import { prescriptionAmendment, amendedOccurrence, backExtensionAmendment, pendingBackExtensionPositions, BODYWEIGHT_BACK_EXTENSION } from './plan-exercise-amendment';
 import { amendmentIntent, amendmentContent } from '../../trainer2-contracts/plan-exercise-amendment';
 import { startOccurrenceCommand } from '../../trainer2-contracts/execution';
 function fixture() {
@@ -14,6 +14,24 @@ function fixture() {
   return document;
 }
 describe('prospective exercise amendment', () => {
+  it.each([true, false])('composes against the effective position (prescription first = %s)', first => {
+    const original = fixture();
+    const positions = [pendingBackExtensionPositions(original, new Set())[0]];
+    const prescribe = (doc: typeof original) => prescriptionAmendment(doc, { positions, min: 9, max: 12, restSeconds: 145 });
+    const swap = (doc: typeof original) => backExtensionAmendment(doc, positions);
+    const changes: ReturnType<typeof prescribe>[] = [];
+    let doc = original;
+    for (const change of first ? [prescribe, swap] : [swap, prescribe]) {
+      changes.push(change(doc));
+      doc = { ...doc, occurrences: original.occurrences.map(o => amendedOccurrence(o, changes)) };
+    }
+    const p = doc.occurrences[0].positions[0];
+    expect(p.exercise).toMatchObject({ catalogId: 't2:45-degree-back-extension' });
+    expect(p.targets[0]).toMatchObject({ id: original.occurrences[0].positions[0].targets[0].id,
+      reps: { min: 9, max: 12 }, restSeconds: '145', measurement: null });
+    expect(pendingBackExtensionPositions(doc, new Set())).not.toContainEqual(positions[0]);
+    expect(original.occurrences[0].positions[0].exercise).toMatchObject({ catalogId: BODYWEIGHT_BACK_EXTENSION });
+  });
   it('selects only never-started unresolved matching positions', () => {
     const doc = fixture(), excluded = new Set([doc.occurrences[0].id, doc.occurrences[2].id]);
     const candidates = pendingBackExtensionPositions(doc, excluded);

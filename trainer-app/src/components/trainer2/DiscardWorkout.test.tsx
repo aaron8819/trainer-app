@@ -13,7 +13,7 @@ const props = { execution, ownershipEpoch: 0, blocked: false, refresh: vi.fn(), 
 const response = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
 const accepted = (body: string) => { const c = JSON.parse(body); return { replayed: false, outcomeCursor: '1', outcome: { status: 'Accepted', actionId: c.actionId,
   commandType: 'DiscardEmptyExecution', acceptedSequence: '1', result: { executionId: c.target.executionId, planId: execution.initial.planId, occurrenceId: execution.initial.occurrence.id } } }; };
-beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('crypto', webcrypto); vi.clearAllMocks(); });
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); vi.stubGlobal('crypto', webcrypto); vi.clearAllMocks(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('Discard empty workout decisions', () => {
   it('blocks unsaved or pending input without submitting or discarding it', async () => {
@@ -55,12 +55,12 @@ describe('Discard empty workout decisions', () => {
     const view = render(<DiscardWorkout {...props} key="one" />); fireEvent.click(await screen.findByRole('button', { name: 'Discard empty workout' })); fireEvent.click(screen.getByRole('button', { name: 'Confirm discard' }));
     const body = fetch.mock.calls[0][1].body; view.rerender(<DiscardWorkout {...props} key="two" execution={{ ...execution, executionId: randomUUID() }} />);
     resolve(response(accepted(body))); await waitFor(() => expect(screen.getByRole('button', { name: 'Discard empty workout' })).toBeEnabled());
-    expect(props.refresh).not.toHaveBeenCalled(); expect(sessionStorage.getItem(`trainer2-discard:finish-test:${execution.executionId}`)).toBe(body);
+    expect(props.refresh).not.toHaveBeenCalled(); expect(localStorage.getItem(`trainer2-discard:finish-test:${execution.executionId}`)).toBe(body);
   });
   it('keeps original pending command when completed readback fails', async () => {
     const fetch = vi.fn().mockImplementation((_u, init) => Promise.resolve(response(accepted(init.body)))); vi.stubGlobal('fetch', fetch); props.refresh.mockRejectedValue(new Error('Read failed'));
     render(<DiscardWorkout {...props} />); fireEvent.click(await screen.findByRole('button', { name: 'Discard empty workout' })); fireEvent.click(screen.getByRole('button', { name: 'Confirm discard' }));
-    await screen.findByText(/Discard could not be confirmed/); expect(sessionStorage.getItem(`trainer2-discard:finish-test:${execution.executionId}`)).not.toBeNull();
+    await screen.findByText(/Discard could not be confirmed/); expect(localStorage.getItem(`trainer2-discard:finish-test:${execution.executionId}`)).not.toBeNull();
   });
 });
 
@@ -69,5 +69,5 @@ it.each(['executionId', 'occurrenceId', 'planId'])('retains an accepted but mism
   vi.stubGlobal('fetch', fetch); render(<DiscardWorkout {...props} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Discard empty workout' })); fireEvent.click(screen.getByRole('button', { name: 'Confirm discard' }));
   await screen.findByText(/Discard could not be confirmed/); expect(props.refresh).not.toHaveBeenCalled();
-  expect(sessionStorage.getItem(`trainer2-discard:finish-test:${execution.executionId}`)).toBe(fetch.mock.calls[0][1].body);
+  expect(localStorage.getItem(`trainer2-discard:finish-test:${execution.executionId}`)).toBe(fetch.mock.calls[0][1].body);
 });

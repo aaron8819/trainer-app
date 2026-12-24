@@ -1,3 +1,4 @@
+import { savedDraftDocument } from '../../trainer2-contracts/draft';
 import type { PrismaClient } from "@prisma/client";
 import { authorizeAccount, type ServerPrincipal } from "./principal";
 
@@ -32,13 +33,25 @@ export async function readTrainingHome(
     })) },
     select: { id: true, planId: true, document: true, createdAt: true },
   }) : [];
+  const previous = plans.filter(p => ['Active', 'Completed', 'ConcludedEarly'].includes(p.lifecycle)).map(p => p.id);
+  const workouts = previous.length ? await db.trainer2Execution.findMany({
+    where: { accountId: principal.accountId, lifecycle: 'Finished', planId: { in: previous } },
+    select: { id: true, planId: true, occurrenceId: true, startedAt: true }, orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
+  }) : [];
   // Navigation labels only. Opening a plan still uses the canonical validated read.
   return { plans: plans.map(plan => {
     const revision = revisions.find(row => row.id === plan.currentRevisionId && row.planId === plan.id);
     const document = revision?.document;
     const name = document && typeof document === 'object' && !Array.isArray(document) &&
       typeof document.name === 'string' && document.name.trim() ? document.name : 'Saved program';
-    return { id: plan.id, lifecycle: plan.lifecycle, name,
+    const rows = workouts.filter(w => w.planId === plan.id);
+    const parsed = rows.length ? savedDraftDocument.safeParse(document) : null;
+    const stages = new Map(parsed?.success ? parsed.data.occurrences.map(o => [o.id, parsed.data.stages.findIndex(s => s.id === o.stageId)]) : []);
+    const sessions = rows.map(w => {
+      const index = stages.get(w.occurrenceId) ?? -1;
+      return { id: w.id, planId: plan.id, date: w.startedAt.toISOString(), week: index < 0 ? 'Unassigned' : 'Week ' + (index + 1) };
+    });
+    return { ...(sessions.length ? { sessions } : {}), id: plan.id, lifecycle: plan.lifecycle, name,
       savedAt: revision?.createdAt.toISOString() ?? null };
   }) };
 }

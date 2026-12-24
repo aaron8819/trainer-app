@@ -19,7 +19,8 @@ describe("production write-gate static verification", () => {
   it("covers every classified application mutation before any mutation work", () => {
     const result = verifyProductionWriteGate(process.cwd());
     expect(result.failures).toEqual([]);
-    expect(result.mutationRoutes).toHaveLength(61);
+    expect(result.mutationRoutes).toHaveLength(62);
+    expect(result.mutationRoutes).toContainEqual(["trainer2/plans/conclude/route.ts#POST", "mesocycle_lifecycle"]);
     expect(result.mutationRoutes).toContainEqual(["trainer2/drafts/activate/route.ts#POST", "mesocycle_acceptance"]);
     expect(result.mutationRoutes).toContainEqual(["trainer2/executions/start/route.ts#POST", "workout_materialization"]);
     expect(result.mutationRoutes).toContainEqual(["trainer2/executions/corrections/route.ts#POST", "set_logging"]);

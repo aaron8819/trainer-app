@@ -30,8 +30,10 @@ import { SetResultRow, type SetInputState } from './SetResultRow';
 import { targetLabel } from './training-summary';
 import { displayPounds, loadLabel, pounds } from './pound-display';
 import { MuscleTags } from './MuscleTags';
+import { queueOrder, restoreNavigation } from './workout-navigation';
 import { RestBar } from './RestBar';
-import { defaultRestSeconds, readRest, recordRest, restKey, type RestState } from './rest-state';
+import { resolveRestSeconds } from '@/lib/engine/trainer2/rest';
+import { readRest, startLocalRest, restKey, type RestState } from './rest-state';
 
 class AssignmentChanged extends Error {}
 
@@ -58,7 +60,7 @@ function firstUnresolvedSet(
 function queueResultLabel(result: NonNullable<SavedSetResult['result']>) {
   const load = result.measurement ? loadLabel(result.measurement).replace(/ lb (?:barbell total|per implement|machine displayed)/, ' lb') : null;
   const reps = result.reps ? `${result.reps.value}${result.reps.basis === 'perSide' ? '/side' : result.reps.basis === 'alternating' ? ' alt' : ''} reps` : null;
-  return [load, reps, result.rir === null ? null : `${result.rir} RIR`].filter(Boolean).join(' · ');
+  return [load, reps, result.rir === null ? null : `${result.rir} RIR${result.rirSource === 'reported' ? '' : ' (unconfirmed)'}`].filter(Boolean).join(' · ');
 }
 
 const inputLabels = {
@@ -88,8 +90,17 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     if (value && !key.startsWith('add:') && setDetails.current) setDetails.current.open = true;
     swapLocks.current[key] = value; const any = Object.values(swapLocks.current).some(Boolean); setSwapActive(any); setAdditionActive(Object.entries(swapLocks.current).some(([key,value]) => key.startsWith('add:') && value)); onSwapLock?.(any);
   };
-  const [order, setOrder] = useState<string[]>([]);
-  const [restDefault, setRestDefault] = useState<number>();
+  const key = `trainer2-active-set:${execution.initial.accountId}:${execution.executionId}`;
+  const [navigation] = useState(() => restoreNavigation(key, executionPositions(execution)));
+  const [order, setOrder] = useState(navigation.order);
+  const restPreference = key + ':rest';
+  const [restDefault, setRestDefault] = useState<number | undefined>(() => {
+    try {
+      const value = localStorage.getItem(restPreference);
+      if (value !== null && ['0','60','90','120','180'].includes(value)) return Number(value);
+    } catch { /* In-memory override only. */ }
+    return undefined;
+  });
   const [timerOpen, showTimer] = useState(false);
   const [notice, notify] = useState<SavedSetResult>();
   const [noticeSlot, mountNotice] = useState<HTMLDivElement | null>(null);
@@ -100,27 +111,17 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   }, [notice]);
   const extraIds = new Set(execution.additions?.map(a => a.content.target.id));
   function ordered(snapshot: ExecutionRead) {
-    const positions = executionPositions(snapshot);
-    if (!order.length) return positions;
-    const rank = (id: string) => order.includes(id) ? order.indexOf(id) : order.length;
-    return [...positions].sort((a,b) => rank(a.id) - rank(b.id));
+    return queueOrder(executionPositions(snapshot), order);
   }
+  const displayPositions = new Map(effectiveOccurrence(execution).positions.map(p => [p.id, p]));
   const sets = ordered(execution).flatMap(owned => {
-    const position = effectiveOccurrence(execution).positions.find(p => p.id === owned.displayPositionId)!;
+    const position = displayPositions.get(owned.displayPositionId)!;
     return owned.targets.map((target, index) => ({ id: target.id, positionId: owned.id, position,
       target: position.targets.find(t => t.id === target.displayTargetId)!, number: index + 1 }));
   });
   const firstUnrecorded = (results: SavedSetResult[]) =>
     firstUnresolvedSet(sets, new Map(results.map(r => [r.targetId, r])), execution.skips);
-  const key = `trainer2-active-set:${execution.initial.accountId}:${execution.executionId}`;
-  const [selected, setSelected] = useState<string | null>(() => {
-    // Restore before the coach and history effects bind to the first exercise.
-    try {
-      const retained: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-      if (typeof retained === 'string' && sets.some(s => s.id === retained)) return retained;
-    } catch { /* Selection is optional. */ }
-    return firstUnrecorded(execution.results);
-  });
+  const [selected, setSelected] = useState(() => navigation.selected ?? firstUnrecorded(execution.results));
   const selection = useRef({ id: selected, epoch: 0 });
   const latestExecution = useRef(execution);
   const lastConfirmedAddition = useRef<ExecutionRead | null>(null);
@@ -163,11 +164,12 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
   const [rest, setRest] = useState<RestState | null>(null);
   const panel = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), timer = useRef<HTMLDivElement>(null);
   const movement = useRef(false);
-  function select(id: string | null, move = false) {
+  function select(id: string | null, move = false, nextOrder = order) {
+    if (nextOrder !== order) setOrder(nextOrder);
     selection.current = { id, epoch: selection.current.epoch + 1 };
     movement.current = move; setHistoryOpen(false); setSelected(id);
     if (move && id === selected) reveal();
-    try { sessionStorage.setItem(key, JSON.stringify(id)); } catch { /* Convenience state only. */ }
+    try { localStorage.setItem(key, JSON.stringify({ selected: id, order: nextOrder })); } catch { /* Convenience state only. */ }
   }
   function reveal() {
     const element = panel.current; if (!element) return;
@@ -197,15 +199,11 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     try { localStorage.setItem(timerKey, JSON.stringify(ended)); } catch { /* In-memory timer */ }
     setRest(ended);
   }
-  function recorded(record: SavedSetResult) {
-    const source = sets.find(s => s.id === record.targetId); if (!source) return;
-    if (pilotLogger) notify(record);
+  function startRest(actionId: string, now: number, seconds: number) {
     let prior = rest;
     try { prior = readRest(localStorage.getItem(timerKey)) ?? prior; } catch { /* In-memory fallback. */ }
-    const override = studioEnabled ? readSetup(setupKey(execution.initial.accountId, ownershipEpoch, source.position)).rest : '';
-    const now = Date.now();
-    const next = recordRest(prior, record, source.position.role === 'Main lift', now, override ? Number(override) : restDefault);
-    if (studioEnabled && clock.pausedAt && next?.event === record.actionId && prior?.event !== next.event) {
+    const next = startLocalRest(prior, actionId, now, seconds);
+    if (studioEnabled && clock.pausedAt && next?.event === actionId && prior?.event !== next.event) {
       updateTimers(toggleClock(clock, null, now).clock, next);
       return;
     }
@@ -307,25 +305,19 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
     };
   }
   function onSetAdded(latest: ExecutionRead) {
-    const newSet = pilotLogger && latest.additions?.find(a => !execution.additions?.some(b => b.actionId === a.actionId));
-    if (newSet) {
-      lastConfirmedAddition.current = latest;
-      select(newSet.content.target.id, true);
-      return;
-    }
     // If the workout was ready to finish, reopen the first pending set instead.
     lastConfirmedAddition.current = latest;
     const current = mergeLatestResults(latest.results);
     if (selection.current.id !== null) return;
     select(firstUnresolvedSet(
-      executionPositions(latest).flatMap(position => position.targets),
+      ordered(latest).flatMap(position => position.targets),
       current,
       [...(latestExecution.current.skips ?? []), ...(latest.skips ?? [])],
     ));
   }
   // Group consecutive saved roles only. No sorting or inferred exercise identity.
   const groups: { id: string; role: string; positions: ReturnType<typeof executionPositions> }[] = [];
-  for (const owned of executionPositions(execution)) {
+  for (const owned of ordered(execution)) {
     const role = sets.find(s => s.positionId === owned.id)?.position.role ?? 'Exercises';
     if (groups.at(-1)?.role === role) groups.at(-1)!.positions.push(owned);
     else groups.push({ id: owned.id, role, positions: [owned] });
@@ -365,7 +357,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
           onSave={() => refreshSetup(v => v + 1)} />}
       </div>;
   const setTable = (goal: WorkingGoal) => active && <div className={styles.setTable}>
-          <div><span>Set</span><button type="button" aria-haspopup="dialog" aria-label={comparisonLabel + ' · Exercise history'} onClick={() => historyTrigger.current?.click()}>{previousSession ? 'Last time' : comparisonLabel}</button><span>Today / aim</span><span>RIR</span></div>
+          <div><span>Set</span><button type="button" aria-haspopup="dialog" aria-label={comparisonLabel + ' · Exercise history'} onClick={() => historyTrigger.current?.click()}>{previousSession?.deload ? 'Last deload' : previousSession ? 'Last time' : comparisonLabel}</button><span>Today / aim</span><span>RIR</span></div>
           {sets.filter(row => row.positionId === active.positionId).map(row => {
             const result = resultsById.get(row.id)?.result;
             const previous = previousSession?.sets.find(r => r.number === row.number)?.result;
@@ -382,12 +374,13 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
             const descriptionId = 'comparison-' + row.id;
             const today = pilotLogger && inputStates[row.id] ? 'Draft' : result ? format(result) : skipped ? 'Skipped' : aim;
             const rir = (result ? result.rir : skipped ? null : row.target.rir) ?? '—';
+            const effort = result?.rir != null && result.rirSource !== 'reported' ? rir + '?' : rir;
             return <button aria-describedby={descriptionId} key={row.id} type="button" aria-label={'Select set ' + row.number} disabled={locked || swapActive}
               aria-current={row.id === selected ? 'step' : undefined} onClick={() => select(row.id, true)}>
               <span>{row.number}{pilotLogger && extraIds.has(row.id) && <sup>+</sup>}</span><span>{format(previous)}</span>
               <strong data-aim={pilotLogger && !result && !skipped}>{today}</strong>
-              <span>{rir}</span>
-              <span hidden id={descriptionId}>Last time {format(previous)}. {result ? 'Logged' : 'Today'} {today}. RIR {rir}.</span>
+              <span>{effort}</span>
+              <span hidden id={descriptionId}>Last time {format(previous)}. {result ? 'Logged' : 'Today'} {today}. RIR {rir}{effort !== rir && ' unconfirmed'}.</span>
             </button>;
           })}
         </div>;
@@ -432,7 +425,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       {helpOpen && <LoggerSheet title="Logging a set" close={() => setHelpOpen(false)}>
         <p>Enter the reps you completed. For a per-side target, enter reps for one side.</p>
         <p>Use the weight convention shown with the exercise. Leave an unknown weight blank. Zero records a measured value where allowed.</p>
-        <p>RIR is optional. Enter how many more reps you could have done. Zero means none.</p>
+        <p>RIR is optional. Tap the prefilled value to confirm it or enter how many more reps you could have done. Untouched targets stay unconfirmed. Zero means none.</p>
         <p>Log set saves your result. Select a logged set in the queue to correct it.</p>
       </LoggerSheet>}
     </div> : <WorkoutWarmup text={execution.initial.occurrence.warmup} />}
@@ -492,7 +485,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
                 <table className={styles.history}><caption className="sr-only">Results for {prior.workoutName} on {new Date(prior.finishedAt).toLocaleDateString()}</caption><thead><tr>{['Set', 'Weight', 'Reps', 'RIR'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
                   <tbody>{prior.sets.map(r => {
                     const m = r.result.measurement, reps = r.result.reps;
-                    return <tr key={r.number}><th scope="row">{r.number}</th><td>{m && 'value' in m ? `${displayPounds(m.value, m.unit)} lb` : m?.kind === 'bodyweight' ? 'Bodyweight' : v6Logger ? 'Weight not recorded' : '-'}{historyMeanings.length > 1 && m && 'value' in m && <span className="block text-[11px] text-slate-500">{loadLabel(m).split(' lb ')[1]}</span>}</td><td>{reps?.value ?? '-'}{reps && reps.basis !== 'total' && <span className="block text-[11px] text-slate-500">{reps.basis === 'perSide' ? 'per side' : 'alternating'}</span>}</td><td>{r.result?.rir ?? '-'}</td></tr>;
+                    return <tr key={r.number}><th scope="row">{r.number}</th><td>{m && 'value' in m ? `${displayPounds(m.value, m.unit)} lb` : m?.kind === 'bodyweight' ? 'Bodyweight' : v6Logger ? 'Weight not recorded' : '-'}{historyMeanings.length > 1 && m && 'value' in m && <span className="block text-[11px] text-slate-500">{loadLabel(m).split(' lb ')[1]}</span>}</td><td>{reps?.value ?? '-'}{reps && reps.basis !== 'total' && <span className="block text-[11px] text-slate-500">{reps.basis === 'perSide' ? 'per side' : 'alternating'}</span>}</td><td>{r.result?.rir ?? '-'}{r.result?.rir != null && r.result.rirSource !== 'reported' && ' (unconfirmed)'}</td></tr>;
                   })}</tbody></table>
                 <a className="inline-block min-h-11 py-2 underline" href={`/trainer2/dev/executions/${prior.executionId}`}>View source workout</a>
               </details>;
@@ -503,7 +496,12 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
       {timerOpen && <LoggerSheet title="Rest timer" close={() => showTimer(false)}>
         <p>Workout default for this session. {setup?.rest ? "This exercise uses " + (setup.rest === "0" ? "no rest timer" : setup.rest + " seconds") + ". Change it in Setup." : "Exercise settings take priority."}</p>
         {[undefined, 0, 60, 90, 120, 180].map(seconds => <button key={seconds ?? 'default'} type="button"
-          aria-pressed={restDefault === seconds} onClick={() => { setRestDefault(seconds); showTimer(false); }}>
+          aria-pressed={restDefault === seconds} onClick={() => { setRestDefault(seconds);
+            try {
+              if (seconds === undefined) localStorage.removeItem(restPreference);
+              else localStorage.setItem(restPreference, String(seconds));
+            } catch { /* In-memory override only. */ }
+            showTimer(false); }}>
           {seconds === undefined ? 'Workout default' : !seconds ? 'Off' : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')}
           {restDefault === seconds && ' ✓'}
         </button>)}
@@ -515,8 +513,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
           openTimer: () => showTimer(true),
           add: () => document.getElementById('add-' + s.positionId)?.click(),
           later: following && active ? () => {
-            setOrder([...exercises.filter(e => e.row.positionId !== active.positionId).map(e => e.row.positionId), active.positionId]);
-            select(following.next, true);
+            select(following.next, true, [...exercises.filter(e => e.row.positionId !== active.positionId).map(e => e.row.positionId), active.positionId]);
           } : undefined,
           notice: notice?.targetId === s.id && notice.actionId === resultsById.get(s.id)?.actionId &&
             !Object.values(inputStates).some(Boolean) ? noticeSlot : null,
@@ -525,7 +522,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
         } : undefined}
         opening={selected === s.id ? opening : undefined} rack={rack} onRack={setRack} optionsMount={optionsMount} sessionAdded={execution.additions?.some(a => a.content.target.id === s.id) || execution.exerciseAdditions?.some(a => a.content.position.targets.some(t => t.id === s.id))} key={`${s.id}:${currentAssignment(execution, s.positionId).version}:${inputEpoch}`} assignment={currentAssignment(execution, s.positionId)} active={selected === s.id} activePanel accountId={execution.initial.accountId} ownershipEpoch={ownershipEpoch} executionId={execution.executionId}
         previous={studioEnabled && selected === s.id ? previousSession?.sets.find(r => r.number === s.number)?.result : undefined}
-        restSeconds={setup?.rest ? Number(setup.rest) : restDefault ?? defaultRestSeconds(s.position.role === 'Main lift')}
+        restSeconds={resolveRestSeconds(s.position.role, s.target.restSeconds, restDefault, setup?.rest)}
         setCount={sets.filter(item => item.positionId === s.positionId).length} targetId={s.id} number={s.number} saved={execution.results.find(r => r.targetId === s.id)} prescription={s.target} exercise={s.position.exercise}
         rememberedOptions={execution.results.filter(r => r.result && r.targetId !== s.id && sets.some(p => p.positionId === s.positionId && p.id === r.targetId) && (!r.assignment || canonicalJson(r.assignment) === canonicalJson(currentAssignment(execution, s.positionId))))
           .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt) || b.targetId.localeCompare(a.targetId))[0]
@@ -533,7 +530,7 @@ export function ActiveWorkout({ execution, ownershipEpoch, locked, onInputState,
         firstSetLoad={execution.firstSetLoads?.find(h => h.positionId === s.position.id)?.result}
         preceding={sets.filter(p => p.positionId === s.positionId && p.number < s.number).reverse().flatMap(p => execution.results.filter(r => r.targetId === p.id && (!r.assignment || canonicalJson(r.assignment) === canonicalJson(currentAssignment(execution, s.positionId)))))}
         skipped={execution.skips?.find(k => k.targetId === s.id)} refreshExecution={refreshExecution} onReturn={() => select(firstUnrecorded(execution.results), true)}
-        locked={locked || swapActive || staleHistory} onInputState={onInputState} refresh={refresh} onRecorded={recorded} onSubmission={() => onSubmission(s.id)} />)}
+        locked={locked || swapActive || staleHistory} onInputState={onInputState} refresh={refresh} onRest={startRest} onRecorded={pilotLogger ? notify : undefined} onSubmission={() => onSubmission(s.id)} />)}
       <div className={styles.secondary}><div ref={setOptionsMount} className={styles.optionsSlot} />
         {!studioEnabled && exerciseTools}
       </div>

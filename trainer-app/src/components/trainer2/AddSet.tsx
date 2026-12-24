@@ -1,6 +1,8 @@
 'use client';
+import { CommandRecovery } from './DraftRecovery';
+import { readResultDraft } from './result-storage';
 import { LoggerSheet } from './LoggerSheet';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { addSetCommand, addSetResponse, type AddSetCommand } from '@/lib/trainer2-contracts/add-set';
 import { currentAssignment } from '@/lib/engine/trainer2/exercise-swap';
@@ -14,18 +16,22 @@ export function AddSet({ label, execution, positionId, ownershipEpoch, locked, r
   const [pending, setPending] = useState<AddSetCommand | null>(null), [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(''), [ready, setReady] = useState(false);
   const alive = useRef(false), flight = useRef(false);
+  const recover = useContext(CommandRecovery);
   const key = `trainer2-add-set:${execution.initial.accountId}:${execution.executionId}:${positionId}`;
   useEffect(() => {
     alive.current = true;
     try {
-      const raw = sessionStorage.getItem(key);
-      if (raw) {
+      const raw = readResultDraft(key);
+      if (raw !== null) {
         const command = addSetCommand.parse(JSON.parse(raw));
         if (command.originatingAccountId !== execution.initial.accountId || command.target.executionId !== execution.executionId || command.target.positionId !== positionId) throw new Error('Wrong addition');
         setPending(command); setMessage('Set addition could not be confirmed. Check again.');
       }
       setReady(true);
-    } catch { setMessage('The retained addition could not be read. Recover browser storage before continuing.'); }
+    } catch {
+      recover?.({ storageKey: key, request: 'set addition' });
+      setMessage('The retained addition could not be read. Recover browser storage before continuing.');
+    }
     return () => { alive.current = false; };
     // Identity-scoped exact envelopes survive same-tab reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -35,21 +41,21 @@ export function AddSet({ label, execution, positionId, ownershipEpoch, locked, r
     if (flight.current) return;
     flight.current = true; setBusy(true);
     try {
-      sessionStorage.setItem(key, canonicalJson(command)); setPending(command);
+      localStorage.setItem(key, canonicalJson(command)); setPending(command);
       const response = await fetchWithRecovery('/api/trainer2/executions/add-set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: canonicalJson(command) }, () => alive.current);
       const { outcome } = addSetResponse.parse(await response.json());
       if (!alive.current) return;
       if (outcome.actionId !== command.actionId) throw new Error('Unbound addition');
       if (outcome.status !== 'Accepted') {
         await refresh();
-        sessionStorage.removeItem(key); setPending(null); setMessage('Workout or exercise changed. Your input is retained; review before adding again.'); return;
+        localStorage.removeItem(key); setPending(null); setMessage('Workout or exercise changed. Your input is retained; review before adding again.'); return;
       }
       if (!response.ok || outcome.result.executionId !== command.target.executionId || outcome.result.positionId !== positionId) throw new Error('Unbound addition');
       const latest = await refresh();
       if (!alive.current) return;
       const fact = latest.additions?.find(a => a.actionId === command.actionId);
       if (!fact || fact.content.target.id !== outcome.result.targetId || fact.content.ordinal !== outcome.result.ordinal || fact.contentHash !== outcome.result.contentHash) throw new Error('Unconfirmed addition');
-      sessionStorage.removeItem(key); setPending(null); setMessage('');
+      localStorage.removeItem(key); setPending(null); setMessage('');
       if (latest.lifecycle === 'Open') onAdded?.(latest);
     } catch { if (alive.current) setMessage('Set addition could not be confirmed. Check again with the original request.'); }
     finally { flight.current = false; if (alive.current) setBusy(false); }

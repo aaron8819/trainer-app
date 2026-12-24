@@ -69,7 +69,7 @@ it.runIf(v6Shell)('keeps lift history within a workout slot and distinguishes ze
       initial: { ...initial, occurrence, positions: occurrence.positions.map(row => ({
         id: row.id, sourcePositionId: row.id, targets: row.targets.map(t => ({ id: t.id, sourceTargetId: t.id })),
       })) },
-      results: [{ targetId: target.id, result: { reps: { value: 8, basis: 'total' }, rir: '0',
+      results: [{ targetId: target.id, result: { reps: { value: 8, basis: 'total' }, rirSource: 'reported' as const, rir: '0',
         measurement: i === 2 ? null : { kind: 'externalLoad', convention: 'machineAddedPlatesTotal',
           unit: 'lb', value: i ? '999' : '0', zeroMeaning: 'validZero' } } }],
       finish: { finishedAt: '2026-12-1' + i + 'T00:00:00Z' } };

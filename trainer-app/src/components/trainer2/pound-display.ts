@@ -1,14 +1,7 @@
 import type { PerformedResult } from '@/lib/trainer2-contracts/set-results';
 
-// Presentation only. Never write a rounded display value back over an unchanged measurement.
-// The international avoirdupois pound is exactly 0.45359237 kg.
-export function pounds(value: string, unit: 'kg' | 'lb') {
-  if (unit === 'lb') return value;
-  const converted = Number(value) / 0.45359237;
-  const rounded = Math.round(converted * 100) / 100;
-  // A positive supported kg decimal must never display as zero.
-  return String(rounded || (converted > 0 ? Math.round(converted * 1e6) / 1e6 : 0));
-}
+import { pounds } from '@/lib/engine/trainer2/logging-prefill';
+export { pounds };
 export function displayPounds(value: string, unit: 'kg' | 'lb'): string {
   return pounds(value, unit).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 }

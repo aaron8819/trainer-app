@@ -52,10 +52,9 @@ Do not use these times as mobile latency or CI thresholds. Bytes include all unc
 mock responses, even when the caller aborts. Profiler commits cover the Workout subtree.
 Server routing, plan loading before mount, SQL, real network traffic, layout and paint are outside this test.
 
-Resume starts coach and assigned-history reads for the first unresolved exercise before
-restoring the selected exercise. Both original signals abort and a second pair starts.
-Check restoring a valid selection before issuing history reads first. Preserve fallback for
-invalid selections and assignment changes. The test also accepts a single pair on resume.
+The earlier reference above included two aborted reads. At ec908bb6 a valid saved selection
+already restores before the history effects start. The [Stage 3 comparison](architecture/trainer2/STAGE_3.md)
+measured four resume requests on both trees. Keep fallback coverage for invalid selections.
 Logging performs a result write and execution readback. Measure server cost separately
 before changing confirmation behavior. Opening the loaded history needs no further fetch.
 

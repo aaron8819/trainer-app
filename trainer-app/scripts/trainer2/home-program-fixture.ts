@@ -1,3 +1,7 @@
+import { discardEmptyExecution } from '../../src/lib/api/trainer2/discard-execution';
+import { addExercise } from '../../src/lib/api/trainer2/add-exercise';
+import { changeInstructions } from '../../src/lib/api/trainer2/instructions';
+import { recoveryDrill } from './stage3-recovery';
 import type { DraftDocument } from '../../src/lib/trainer2-contracts/draft';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
@@ -37,8 +41,17 @@ import {
 const expect=baseExpect.configure({timeout:30_000});
 
 // Separate disposable fixture per invocation. Uses released owners, never configured targets.
-export async function runHomeProgramFixture(preview: boolean, surfacesOnly = false, loggerJourney?: (context: { page: import('@playwright/test').Page; base: string; home: string; artifact: string; accountId: string; planId: string; executionId: string; pass: (value: string) => void; admin: Pool; db: PrismaClient; reader: PrismaClient; principal: { accountId: string; sessionId: string } }) => Promise<void>, emptyAccount = false, equipmentDraft?: DraftDocument) {
+export async function runHomeProgramFixture(preview: boolean, surfacesOnly = false, loggerJourney?: (context: { page: import('@playwright/test').Page; base: string; home: string; artifact: string; accountId: string; planId: string; executionId: string; pass: (value: string) => void; admin: Pool; db: PrismaClient; reader: PrismaClient; queryCount: () => number; principal: { accountId: string; sessionId: string } }) => Promise<void>, emptyAccount = false, equipmentDraft?: DraftDocument, qualify = false,
+  databaseJourney?: (context: { artifact: string; accountId: string; planId: string; executionId: string;
+    pass: (value: string) => void; db: PrismaClient; reader: PrismaClient; queryCount: () => number;
+    principal: { accountId: string; sessionId: string } }) => Promise<void>) {
   if (loggerJourney && !equipmentDraft && !emptyAccount) validateFixtureStartingLoad();
+  const deviceOrigin = process.argv.includes('--iphone') ? process.env.TRAINER2_DEVICE_ORIGIN : undefined;
+  if (process.argv.includes('--iphone')) {
+    assert(deviceOrigin && new URL(deviceOrigin).origin === deviceOrigin && new URL(deviceOrigin).protocol === 'https:',
+      'Set TRAINER2_DEVICE_ORIGIN to the exact private HTTPS origin on the device');
+  }
+  const devicePasscode = deviceOrigin ? randomBytes(15).toString('hex') : 'trainer2-local-review';
   const linuxJob = isolatedLinuxJob(process.platform, process.env);
   let linuxServer: ReturnType<typeof ownLinuxGroup> | undefined;
   let linuxBrowser: ReturnType<typeof observeChild> | undefined;
@@ -60,7 +73,7 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
   const nativeBin=process.platform==='win32'&&existsSync('C:/Program Files/PostgreSQL/17/bin/pg_ctl.exe')?'C:/Program Files/PostgreSQL/17/bin':null;
   const nativeData=resolve(artifact,'postgres-data');let nativeStarted=false;
   const pass=(s:string)=>{checks.push(s);writeFileSync(resolve(artifact,'checks.json'),JSON.stringify({source,checks},null,2));console.log('PASS '+s);};
-  const command=(exe:string,args:string[],env:NodeJS.ProcessEnv={...authWebPlatformEnvironment(process.env),NODE_ENV:'test'})=>{const out=spawnSync(exe,args,{env,windowsHide:true,encoding:'utf8',timeout:120_000,maxBuffer:5_000_000});assert.equal(out.status,0,`Fixture command failed: ${exe} ${args[0]}: ${out.error?.message??out.stderr.replaceAll(password,'[fixture-secret]')}`);return out.stdout.trim();};
+  const command=(exe:string,args:string[],env:NodeJS.ProcessEnv={...authWebPlatformEnvironment(process.env),NODE_ENV:'test'})=>{const out=spawnSync(exe,args,{env,windowsHide:true,encoding:'utf8',timeout:300_000,maxBuffer:5_000_000});assert.equal(out.status,0,`Fixture command failed: ${exe} ${args[0]}: ${out.error?.message??out.stderr.replaceAll(password,'[fixture-secret]')}`);return out.stdout.trim();};
   const accepted = acceptedFixtureResult;
   const envelope=()=>({schemaVersion:1,actionId:randomUUID(),deviceId:randomUUID(),originatingAccountId:accountId,ownershipEpoch:0,dependsOn:[]});
   try {
@@ -81,18 +94,27 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
       port=command('docker',['port',container,'5432/tcp']).split(':').at(-1)!;
     }
     const url=(role:string)=>`postgresql://${role}:${password}@127.0.0.1:${port}/${database}`;
-    command(process.execPath,[resolve('node_modules/prisma/build/index.js'),'migrate','deploy'],{...authWebPlatformEnvironment(process.env),DATABASE_URL:url('postgres'),DIRECT_URL:url('postgres'),NODE_ENV:'test'});
+    if (deviceOrigin) assert(!qualify && !databaseJourney, 'Device testing requires its own fixture');
+    if (qualify) assert(nativeBin, 'Recovery qualification requires local PostgreSQL 17 binaries');
+    const drill = qualify ? recoveryDrill(artifact, nativeBin!, url('postgres'), command, { ...authWebPlatformEnvironment(process.env), NODE_ENV: 'test' }) : null;
+    const migrate = (config?: string) => command(process.execPath,[resolve('node_modules/prisma/build/index.js'),'migrate','deploy', ...(config ? ['--config',config] : [])],{...authWebPlatformEnvironment(process.env),DATABASE_URL:url('postgres'),DIRECT_URL:url('postgres'),NODE_ENV:'test'});
+    migrate(drill?.config);
     admin=new Pool({connectionString:url('postgres')});
     // Match released Docker UTC: this adapter emits UTC timestamps without an offset.
     assert(['UTC','Etc/UTC'].includes((await admin.query("SELECT current_setting('TimeZone') AS timezone")).rows[0].timezone));
     await admin.query('BEGIN;'+readFileSync('prisma/trainer2-runtime-grants.sql','utf8')+'COMMIT;');
     for(const role of ['trainer2_identity_runtime','trainer2_draft_reader','trainer2_draft_runtime'])await admin.query(`ALTER ROLE ${role} LOGIN PASSWORD '${password}'`);
     await admin.query('INSERT INTO "User" ("id","email") VALUES ($1,$2)',[accountId,`${suffix}@trainer2.invalid`]);
-    await admin.query('INSERT INTO "Trainer2Owner" ("id","accountId","passcodeVerifier") VALUES (1,$1,$2)',[accountId,await makeVerifier('trainer2-local-review')]);
+    await admin.query('INSERT INTO "Trainer2Owner" ("id","accountId","passcodeVerifier") VALUES (1,$1,$2)',[accountId,await makeVerifier(devicePasscode)]);
     await admin.query('INSERT INTO "Trainer2DeviceSession" ("id","ownerId","tokenHash","createdAt","renewedAt","expiresAt","absoluteExpiresAt","epoch") VALUES ($1,1,$2,now(),now(),now()+interval \'1 day\',now()+interval \'2 days\',0)',[sessionId,createHash('sha256').update(secret).digest('hex')]);
     process.env.TRAINER2_OWNER_USER_ID=accountId;
-    db=new PrismaClient({adapter:new PrismaPg({connectionString:url('trainer2_draft_runtime')})});
-    reader=new PrismaClient({adapter:new PrismaPg({connectionString:url('trainer2_draft_reader')})});
+    const omit = drill ? { trainer2Plan: { conclusionActionId: true } } : {};
+    db=new PrismaClient({omit,adapter:new PrismaPg({connectionString:url('trainer2_draft_runtime')})});
+    let queries = 0;
+    const instrumented = new PrismaClient({omit,adapter:new PrismaPg({connectionString:url('trainer2_draft_reader')}),
+      log: [{ emit: 'event', level: 'query' }] });
+    instrumented.$on('query', () => { queries++; });
+    reader = instrumented;
     let intent=equipmentDraft ?? createHypertrophyPlan(); intent.name='Five-week hypertrophy · synthetic review';
     if (loggerJourney && !equipmentDraft) {
       const row = intent.builder!.workouts[3].rows[0];
@@ -109,7 +131,21 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     const advance=async()=>{const next=await readNextWorkout(reader!,principal,planId);return accepted(await advanceWeek(db!,principal,{...envelope(),commandType:'AdvanceWeek',target:{planId},expected:{planRevisionId:head!.revisionId,acceptedSequence:next.acceptedSequence,weekIndex:next.week.index,firstOccurrenceId:next.week.firstOccurrenceId},intent:{}}));};
     let open: { executionId: string } | null = null;
     if (!equipmentDraft && !emptyAccount) {
-      const first=await start(0);await finish(first.executionId);
+      const first=await start(0);
+      if (drill) {
+        const empty = (await readExecution(reader, principal, first.executionId))!;
+        accepted(await discardEmptyExecution(db, principal, { ...envelope(), commandType: 'DiscardEmptyExecution',
+          target: { executionId: first.executionId, occurrenceId: empty.initial.occurrence.id }, expected: reviewedResults(empty), intent: {} }));
+        await skip(0);
+        await admin.query(`
+          INSERT INTO "Exercise" (id,name,"jointStress") VALUES ('legacy-ex','Synthetic row','LOW');
+          INSERT INTO "Workout" (id,"userId","scheduledDate","completedAt",status)
+            SELECT 'legacy',id,now(),now(),'COMPLETED' FROM "User";
+          INSERT INTO "WorkoutExercise" (id,"workoutId","exerciseId","orderIndex","isMainLift") VALUES ('row','legacy','legacy-ex',1,true);
+          INSERT INTO "WorkoutSet" (id,"workoutExerciseId","setIndex","targetReps") VALUES ('target','row',1,9);
+          INSERT INTO "SetLog" (id,"workoutSetId","actualReps","actualLoad","actualRpe") VALUES ('log','target',8,72.5,8.5);
+        `);
+      } else await finish(first.executionId);
       if (loggerJourney) {
         const prior = await start(1), read = (await readExecution(reader!, principal, prior.executionId))!;
         const history = fixtureHistorySets(read.initial);
@@ -117,9 +153,57 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
           ...envelope(), commandType: 'RecordSetResult', target,
           expected: { resultVersion: 0 }, intent: { result: history.result },
         }));
+        if (qualify) {
+          accepted(await addExercise(db, principal, { ...envelope(), commandType: 'AddExercise',
+            target: { executionId: prior.executionId }, expected: { contentHash: read.contentHash },
+            intent: { catalogId: 't2:barbell-bench-press', sets: 1, reps: { min: 7, max: 9, basis: 'total' }, rir: '2', startingLoad: null } }));
+          const saved = (await readExecution(reader!, principal, prior.executionId))!.results[0];
+          accepted(await saveSetResult(db!, principal, {
+            ...envelope(), commandType: 'CorrectSetResult', target: { executionId: prior.executionId, targetId: saved.targetId },
+            expected: { resultVersion: saved.version, performedSetId: saved.performedSetId },
+            intent: { result: { ...saved.result, rir: '2' }, reason: 'Synthetic correction' },
+          }));
+        }
         await finish(prior.executionId);
       } else await skip(1);
       open = preview || loggerJourney ? await start(3) : null;
+    }
+    async function restoredRead(phase: 'before' | 'after') {
+      if (!drill || !admin || !reader || !open) throw new Error('Missing recovery fixture');
+      await drill.restore(admin, phase);
+      const copy = new PrismaClient({ adapter: new PrismaPg({ connectionString: url('trainer2_draft_reader') + '_' + phase }) });
+      try {
+        const retained = await reader.trainer2Execution.findMany({ where: { accountId }, select: { id: true } });
+        assert.ok(retained.length);
+        for (const { id } of retained) {
+          const live = await readExecution(reader, principal, id);
+          assert.ok(live);
+          assert.deepEqual(await readExecution(copy, principal, id), live);
+        }
+        await assert.rejects(readExecution(copy, { ...principal, accountId: randomUUID() }, open.executionId));
+        pass('Restored ' + phase + ' archive read through restricted role for ' + retained.length + ' executions and denied another owner');
+      } finally { await copy.$disconnect(); }
+    }
+    if (drill) {
+      accepted(await changeInstructions(db, principal, { ...envelope(), commandType: 'ChangeInstructions', target: {},
+        expected: { instructionEpoch: 0 }, intent: { operation: 'AddRestriction', restriction: {
+          id: randomUUID(), revisionId: randomUUID(), catalogId: 't2:45-degree-back-extension',
+          instruction: 'Synthetic exclusion', planId, from: '2026-01-01T00:00:00.000Z', until: null, cleared: false } } }));
+      await restoredRead('before');
+      const original = await drill.inventory(admin, true);
+      migrate();
+      assert.deepEqual(await drill.inventory(admin, true), original);
+      pass('Pre-stage archive restored and populated migration preserved every public data row');
+    }
+    if (databaseJourney) {
+      assert(drill && open);
+      await databaseJourney({ artifact, accountId, planId, executionId: open.executionId, pass,
+        db, reader, queryCount: () => queries, principal });
+      await restoredRead('after');
+      pass('Post-stage archive restored and accepted actions verified');
+      assert.equal(verificationSource().manifestHash, source.manifestHash);
+      console.log('EVIDENCE ' + artifact);
+      return;
     }
     const webPort=await new Promise<number>((res,rej)=>{const probe=createServer();probe.once('error',rej);probe.listen(0,'127.0.0.1',()=>{const a=probe.address();assert(a&&typeof a!=='string');probe.close(e=>e?rej(e):res(a.port));});});
     base=`http://127.0.0.1:${webPort}`;home=emptyAccount ? `${base}/trainer2` : `${base}/trainer2/dev/drafts?planId=${planId}`;
@@ -127,9 +211,11 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     server=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'dev','--webpack','--hostname','127.0.0.1','--port',String(webPort)],{detached:linuxJob,windowsHide:true,stdio:'pipe',env:{
       ...authWebPlatformEnvironment(process.env),NODE_ENV:'development',
       NEXT_PUBLIC_TRAINER_STUDIO:process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1' ? '1' : '0',
+      NEXT_PUBLIC_TRAINER_PILOT_LOGGER:process.env.NEXT_PUBLIC_TRAINER_PILOT_LOGGER === '1' ? '1' : '0',
+      NEXT_PUBLIC_TRAINER_V6:process.env.NEXT_PUBLIC_TRAINER_V6 === '1' ? '1' : '0',
       TRAINER2_LOCAL_DRAFTS:'enabled',
       TRAINER2_OWNER_USER_ID:accountId,
-      TRAINER2_APP_ORIGIN:base,
+      TRAINER2_APP_ORIGIN:deviceOrigin ?? base,
       TRAINER2_IDENTITY_CONNECTION_STRING:url('trainer2_identity_runtime'),
       TRAINER2_READ_CONNECTION_STRING:url('trainer2_draft_reader'),
       TRAINER2_WRITE_CONNECTION_STRING:url('trainer2_draft_runtime'),
@@ -177,8 +263,17 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
     await context.addCookies([{name:'__Host-trainer2-session',value:`${sessionId}.${secret}`,domain:'127.0.0.1',path:'/',httpOnly:true,secure:true,sameSite:'Strict'}]);
     const page=await context.newPage(), errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(30_000);
     if (process.env.NEXT_PUBLIC_TRAINER_STUDIO === '1') page.setDefaultNavigationTimeout(120_000);
+    if (deviceOrigin) {
+      console.log('Isolated device candidate ready. Private HTTPS proxy upstream', base);
+      console.log('On iPhone open', deviceOrigin + '/trainer2/auth', 'Temporary synthetic passcode', devicePasscode);
+      const stop = resolve(artifact, 'stop-device');
+      console.log('Create this file to stop early', stop);
+      const deadline = Date.now() + 15 * 60_000;
+      while (Date.now() < deadline && !existsSync(stop)) await new Promise(done => setTimeout(done, 1000));
+      return;
+    }
     if (loggerJourney) {
-      try { await loggerJourney({ page, base, home, artifact, accountId, planId, executionId: open?.executionId ?? '', pass, admin: admin!, db: db!, reader: reader!, principal }); }
+      try { await loggerJourney({ page, base, home, artifact, accountId, planId, executionId: open?.executionId ?? '', pass, admin: admin!, db: db!, reader: reader!, queryCount: () => queries, principal }); if (drill) { await restoredRead("after"); pass("Post-stage archive restored and accepted actions verified"); } }
       catch (error) { await page.screenshot({ path: resolve(artifact, 'failed-page.png'), fullPage: true }).catch(() => {}); writeFileSync(resolve(artifact, 'failed-dom.txt'), await page.locator('body').innerText().catch(() => 'Unavailable')); throw error; }
       if (linuxJob && equipmentDraft) {
         const { verifyPasscodeRecovery } = await import('./verify-passcode-recovery');
@@ -291,7 +386,7 @@ export async function runHomeProgramFixture(preview: boolean, surfacesOnly = fal
       {name:'Next pipes',run:()=>{for(const stream of server?.stdio??[])stream?.destroy();}},
       {name:'Next worker completion',timeoutMs:5_000,run:async()=>{if(serverCompletion){const result=await serverCompletion;writeFileSync(resolve(artifact,'server-worker-exit.json'),JSON.stringify(result,null,2));assert(!result.timedOut&&!result.error&&result.exitCode!==null,'Next worker exit unobserved');}}},
       {name:'identity client',run:()=>identity?.$disconnect()}, {name:'runtime client',run:()=>db?.$disconnect()}, {name:'read client',run:()=>reader?.$disconnect()}, {name:'admin pool',run:()=>admin?.end()},
-      {name:'native fixture cluster',timeoutMs:15_000,run:async()=>{if(nativeStarted&&nativeBin){const r=await runCleanupCommand(resolve(nativeBin,'pg_ctl.exe'),['-D',nativeData,'-m','fast','-w','stop'],12_000);recordProcessTree({event:'cluster-stop',...r,stdout:r.stdout.replaceAll(password,'[fixture-secret]'),stderr:r.stderr.replaceAll(password,'[fixture-secret]')});assert.equal(r.status,0);assert.equal(spawnSync(resolve(nativeBin,'pg_ctl.exe'),['-D',nativeData,'status'],{windowsHide:true}).status,3);}}},
+      {name:'native fixture cluster',timeoutMs:105_000,run:async()=>{if(nativeStarted&&nativeBin){const r=await runCleanupCommand(resolve(nativeBin,'pg_ctl.exe'),['-D',nativeData,'-m','fast','-w','stop'],90_000);recordProcessTree({event:'cluster-stop',...r,stdout:r.stdout.replaceAll(password,'[fixture-secret]'),stderr:r.stderr.replaceAll(password,'[fixture-secret]')});assert.equal(r.status,0);assert.equal(spawnSync(resolve(nativeBin,'pg_ctl.exe'),['-D',nativeData,'status'],{windowsHide:true}).status,3);}}},
       {name:'fixture container',timeoutMs:15_000,run:async()=>{if(created){const inspection=command('docker',['inspect','--format','{{ index .Config.Labels "trainer2.home-program.owner" }}',container]);assert.equal(inspection,ownerLabel);const r=await runCleanupCommand('docker',['rm','-f',container],10_000);assert.equal(r.status,0);assert.equal(spawnSync('docker',['inspect',container],{windowsHide:true}).status,1);}}},
     ]));
     writeFileSync(resolve(artifact,'assertions.json'),JSON.stringify({status:failure?'failed':'passed',checks,error:failure?String(failure):undefined},null,2));

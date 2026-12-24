@@ -82,9 +82,9 @@ describe('execution-owned swaps', () => {
     expect(library.length).toBeGreaterThan(catalog.length);
     expect(library.filter(e=>!e.selectable).every(e=>!!e.unavailableReason)).toBe(true);
   });
-  it('rounds suggestions only and retains explicit zero meaning and stored decimal evidence', () => {
+  it('converts suggested kg and retains explicit zero meaning and stored decimal evidence', () => {
     const load={kind:'externalLoad' as const,value:'60.00',unit:'kg' as const,convention:'barbellTotal' as const,zeroMeaning:'validZero' as const};
-    expect(startingPounds(load)).toBe('130');expect(load.value).toBe('60.00');
-    expect(startingPounds({...load,value:'12.5',unit:'lb'})).toBe('15');expect(startingPounds({...load,value:'0',unit:'lb'})).toBe('0');
+    expect(startingPounds(load)).toBe('132.28');expect(load.value).toBe('60.00');
+    expect(startingPounds({...load,value:'12.5',unit:'lb'})).toBe('12.5');expect(startingPounds({...load,value:'0',unit:'lb'})).toBe('0');
   });
 });

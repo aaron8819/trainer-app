@@ -13,7 +13,7 @@ const props = { execution, ownershipEpoch: 0, blocked: false, refresh: vi.fn(), 
 const response = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
 const accepted = (body: string) => { const c = JSON.parse(body); return { replayed: false, outcomeCursor: '1', outcome: { status: 'Accepted', actionId: c.actionId,
   commandType: 'FinishExecution', acceptedSequence: '1', result: { executionId: c.target.executionId, planId: execution.initial.planId, occurrenceId: execution.initial.occurrence.id, planCompleted: true } } }; };
-beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('crypto', webcrypto); vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true }))); vi.clearAllMocks(); props.refresh.mockReset().mockResolvedValue(undefined); });
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); vi.stubGlobal('crypto', webcrypto); vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true }))); vi.clearAllMocks(); props.refresh.mockReset().mockResolvedValue(undefined); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('Finish workout decisions', () => {
   it('reveals explicit confirmation and retries the exact finish envelope after a transient failure', async () => {
@@ -57,12 +57,12 @@ describe('Finish workout decisions', () => {
     const view = render(<FinishWorkout {...props} key="one" />); fireEvent.click(await screen.findByRole('button', { name: 'Finish workout' })); fireEvent.click(screen.getByRole('button', { name: 'Finish anyway' }));
     const body = fetch.mock.calls[0][1].body; view.rerender(<FinishWorkout {...props} key="two" execution={{ ...execution, executionId: randomUUID() }} />);
     resolve(response(accepted(body))); await waitFor(() => expect(screen.getByRole('button', { name: 'Finish workout' })).toBeEnabled());
-    expect(props.refresh).not.toHaveBeenCalled(); expect(sessionStorage.getItem(`trainer2-finish:finish-test:${execution.executionId}`)).toBe(body);
+    expect(props.refresh).not.toHaveBeenCalled(); expect(localStorage.getItem(`trainer2-finish:finish-test:${execution.executionId}`)).toBe(body);
   });
   it('keeps original pending command when completed readback fails', async () => {
     const fetch = vi.fn().mockImplementation((_u, init) => Promise.resolve(response(accepted(init.body)))); vi.stubGlobal('fetch', fetch); props.refresh.mockRejectedValue(new Error('Read failed'));
     render(<FinishWorkout {...props} />); fireEvent.click(await screen.findByRole('button', { name: 'Finish workout' })); fireEvent.click(screen.getByRole('button', { name: 'Finish anyway' }));
-    await screen.findByText(/Finish could not be confirmed/); expect(sessionStorage.getItem(`trainer2-finish:finish-test:${execution.executionId}`)).not.toBeNull();
+    await screen.findByText(/Finish could not be confirmed/); expect(localStorage.getItem(`trainer2-finish:finish-test:${execution.executionId}`)).not.toBeNull();
   });
 });
 
@@ -76,7 +76,7 @@ it('navigates only after accepted finish has authoritative successful readback',
   fireEvent.click(screen.getByRole('button', { name: 'Finish anyway' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1)); expect(onFinished).not.toHaveBeenCalled();
   confirmRead(); await waitFor(() => expect(onFinished).toHaveBeenCalledTimes(1));
-  expect(sessionStorage.getItem(`trainer2-finish:${execution.initial.accountId}:${execution.executionId}`)).toBeNull();
+  expect(localStorage.getItem(`trainer2-finish:${execution.initial.accountId}:${execution.executionId}`)).toBeNull();
 });
 
 it('directly finishes explicit skips with the skip bound in the exact command', async () => {
@@ -118,7 +118,7 @@ it('single-flights direct finish and retains its exact request after failed read
   const body = fetch.mock.calls[0][1].body;
   resolve(response(accepted(body)));
   await screen.findByText(/Finish could not be confirmed/);
-  expect(sessionStorage.getItem(`trainer2-finish:finish-test:${execution.executionId}`)).toBe(body);
+  expect(localStorage.getItem(`trainer2-finish:finish-test:${execution.executionId}`)).toBe(body);
   fireEvent.click(screen.getByRole('button', { name: 'Check finish again' }));
   await screen.findByText('Workout finished.');
   expect(fetch.mock.calls[1][1].body).toBe(body);

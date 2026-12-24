@@ -4,6 +4,8 @@ For task startup, follow [AGENTS.md](../../AGENTS.md) and the
 [task and verification guide](../../scripts/codex/README.md#task-and-verification).
 This file is the domain-document index, not another execution checklist.
 
+[Trainer2 Stage 3 implementation roadmap](architecture/trainer2/STAGE_3.md)
+
 Trainer2 Skip Workout: [eligibility, audited resolution, endpoint, exact retry, UI and verification](architecture/trainer2/SKIP_WORKOUT.md).
 
 Trainer2 empty execution discard: [lifecycle, command, retained attempts, fresh start and verification](architecture/trainer2/DISCARD_EMPTY_EXECUTION.md).
@@ -86,3 +88,7 @@ Archived roadmap/design logs:
 - Before archiving roadmap/design docs, migrate durable invariants and contracts into canonical docs `01-09`.
 
 Trainer2 future-only back-extension updates: [Pending exercise amendments](architecture/trainer2/PENDING_EXERCISE_AMENDMENTS.md).
+
+[Stage 5 remediation and release gates](architecture/trainer2/STAGE_5.md) · [Dotty feasibility](architecture/trainer2/STAGE_5_DOTTY.md)
+
+[Stage 3 engineering evidence and release gates](architecture/trainer2/STAGE_3_READINESS.md) · [Physical iPhone checklist](architecture/trainer2/STAGE_3_IPHONE.md)

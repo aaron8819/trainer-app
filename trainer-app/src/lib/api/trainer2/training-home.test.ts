@@ -7,7 +7,7 @@ import { readTrainingHome } from './training-home';
 const principal = { accountId: 'owner', sessionId: 'session' };
 beforeEach(() => { mocks.authorize.mockReset().mockResolvedValue(undefined); });
 function database(plans: unknown[], revisions: unknown[]) {
-  return { trainer2Plan: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue(plans) },
+  return { trainer2Execution: { findMany: vi.fn().mockResolvedValue([]) }, trainer2Plan: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue(plans) },
     trainer2PlanRevision: { findMany: vi.fn().mockResolvedValue(revisions) } };
 }
 it('reads only the first retained active ID on entry, without listing plans or loading documents', async () => {

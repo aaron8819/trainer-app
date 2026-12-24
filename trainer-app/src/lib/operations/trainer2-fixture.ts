@@ -17,12 +17,12 @@ export function acceptedFixtureResult<T>(response: {
 
 const historyLoad = { kind: 'externalLoad', convention: 'perImplement',
   zeroMeaning: 'validZero', value: '60.123456', unit: 'kg' } as const;
-export const HISTORY_STARTING_POUNDS = '135';
+export const HISTORY_STARTING_POUNDS = '132.55';
 
 /** Cheap golden-value preflight, before the database/server/browser are started. */
 export function validateFixtureStartingLoad(): void {
   if (startingPounds(historyLoad) !== HISTORY_STARTING_POUNDS) {
-    throw new Error('Fixture history conversion changed: 60.123456 kg must suggest 135 lb');
+    throw new Error('Fixture history conversion changed: 60.123456 kg must suggest 132.55 lb');
   }
 }
 

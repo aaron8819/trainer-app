@@ -164,7 +164,7 @@ export const startResponse = z.object({ replayed: z.boolean(), outcomeCursor: cu
   ]),
 }).strict();
 export const nextWorkoutRead = z.object({ acceptedSequence: skipBinding.shape.acceptedSequence, occurrences: z.array(occurrenceResolutionRead).min(1), accountId: z.string().min(1), planId: id, revisionId: id,
-  amendment: amendmentBinding.nullable().optional(), effectiveOccurrences: z.array(occurrence).optional(), amendmentCandidates: z.array(amendmentPosition).optional(),
+  amendment: amendmentBinding.nullable().optional(), effectiveOccurrences: z.array(occurrence).optional(), amendableIds: z.array(id).optional(), amendmentCandidates: z.array(amendmentPosition).optional(),
   week: weekRead.optional(), eligibleOccurrenceIds: z.array(id).optional(),
   instructionEpoch: z.int().min(0), lifecycle: z.enum(['Active', 'Completed']), occurrence: occurrence.nullable(), execution: executionRead.nullable() }).strict().refine(v => (v.week ? (v.lifecycle !== 'Completed' || v.occurrence === null) && (v.week.ready === (v.occurrence === null)) : (v.lifecycle === 'Completed') === (v.occurrence === null)) && (!v.execution || v.execution.lifecycle === 'Open') &&
   new Set(v.occurrences.map(o => o.occurrenceId)).size === v.occurrences.length &&

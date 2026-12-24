@@ -2,6 +2,8 @@
 import { studioEnabled } from './studio';
 import { useEffect, useRef, useState } from 'react';
 import { draftDocument, createDraftCommand, editDraftCommand, type DraftDocument, type DraftCommand } from '@/lib/trainer2-contracts/draft';
+import { ProgramHistory } from './ProgramHistory';
+import { ProgramExchange } from './ProgramExchange';
 import { createHypertrophyPlan, nextBlockDraft, repairBuilderMetadata } from '@/lib/engine/trainer2/plan-builder';
 import { readSavedDocument, validateWorkoutDefaults } from '@/lib/engine/trainer2/planning';
 import { control } from './DraftEditor';
@@ -173,7 +175,7 @@ function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', vi
       const response = await fetch('/api/trainer2/drafts/' + encodeURIComponent(fromPlan), { cache: 'no-store' });
       if (!response.ok) throw new Error('Unavailable');
       const source = await validateReviewResponse(await response.json(), { accountId, planId: fromPlan });
-      if (source.state.lifecycle !== 'Completed' && source.state.lifecycle !== 'Active') throw new Error('Invalid program');
+      if (source.state.lifecycle !== 'Completed' && source.state.lifecycle !== 'ConcludedEarly' && source.state.lifecycle !== 'Active') throw new Error('Invalid program');
       const draft = draftDocument.parse(nextBlockDraft(readSavedDocument(source.intent)));
       validateWorkoutDefaults(draft);
       if (!present.current) return;
@@ -228,8 +230,8 @@ function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', vi
     requestAnimationFrame(() => { const element = document.getElementById(issue.occurrenceId && !form?.builder ? `edit-${issue.occurrenceId}` : issue.location); element?.scrollIntoView({ block: 'start' }); element?.focus(); });
   }
   if (active && loaded && form && loaded.state.lifecycle !== 'Active' && loaded.state.lifecycle !== 'Completed') return <main className="min-h-screen bg-[#f6f5f1] px-4 py-8 text-slate-900"><div className="mx-auto max-w-4xl space-y-5">
-    <h1 className="text-3xl font-semibold">{form.name}</h1><p role="status" className="rounded-2xl bg-[#dce7ca] p-5">Program {loaded.state.lifecycle.toLowerCase()}. Starting workouts and advancing weeks are unavailable in this state. Saved prescriptions remain inspectable. Pause/resume controls are not supported by the released application.</p>
-    <DraftReview intent={form} /><a className={control} href="/trainer2/dev/drafts?view=builder">Create a new draft</a>
+    <h1 className="text-3xl font-semibold">{form.name}</h1><p role="status" className="rounded-2xl bg-[#dce7ca] p-5">{loaded.state.lifecycle === 'ConcludedEarly' ? 'Program ended early' : 'Program ' + loaded.state.lifecycle.toLowerCase()}. Starting workouts and advancing weeks are unavailable in this state. Saved prescriptions remain inspectable. Pause/resume controls are not supported by the released application.</p>
+    <a className={control} href="/trainer2?view=program">Previous programs</a>{loaded.state.lifecycle === 'ConcludedEarly' && <ProgramHistory planId={loaded.planId} accountId={accountId} />}<h2>Original saved prescription</h2><DraftReview intent={form} /><a className={control} href="/trainer2/dev/drafts?view=builder">Create a new draft</a>
   </div></main>;
   if (active && loaded && form) return <TrainingHomeFrame>
     <Workout key={accountId + ':' + loaded.planId} accountId={accountId} ownershipEpoch={ownershipEpoch} planId={loaded.planId} document={form} studioView={view === 'program' ? undefined : view} program={view === 'program'} />
@@ -240,6 +242,7 @@ function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', vi
   </TrainingHomeFrame>;
   if (templateOpen && form) return <main className={styles.shell}><div className={styles.content}>
     <header className={styles.header}><p className="text-2xl font-bold">{studioEnabled ? 'Trainer 03' : 'Trainer²'}</p><h1>Build a plan</h1><p className={styles.muted}>Start with a complete template. Customize what you need.</p></header>
+    {!busy && <ProgramExchange accountId={accountId} onDraft={doc => { changed(doc); setTemplateOpen(false); }} />}
     {studioEnabled && fromPlan && <section className={styles.template}>
       <h2>Plan your next block</h2>
       <p>Copy the saved workout defaults, exercises, set counts and weekly effort. Start with blank weights.
@@ -283,7 +286,7 @@ function Workbench({ fromPlan, accountId, ownershipEpoch, initialPlanId = '', vi
         <details><summary className="cursor-pointer font-medium">Workouts, weekly changes and deload</summary><DraftReview intent={review.intent} /></details>
       </div>}
       {loaded && <Instructions snapshot={loaded.activation.instructions} issues={loaded.activation.binding.restrictionIssues} document={loaded.intent} planId={loaded.planId} revisionId={loaded.revisionId} disabled={locked || unsaved || reviewBusy} onCommand={intent => { setReview(null); void submit({ ...envelope(), commandType: 'ChangeInstructions', target: {}, expected: { instructionEpoch: loaded.activation.instructions.epoch }, intent }); }} />}
-      {reviewCurrent && !reviewError && loaded && <><button className={styles.primary} disabled={reviewBusy || loaded.activationBlockers.length > 0 || !!loaded.currentPlan} onClick={activate}>Activate plan</button>{loaded.currentPlan && <p role="note">Another plan is {loaded.currentPlan.lifecycle.toLowerCase()}. It must be concluded before this draft can activate; conclusion is unavailable here. <a className="underline" href={`/trainer2/dev/drafts?planId=${loaded.currentPlan.planId}`}>View current plan</a>. Your draft remains saved.</p>}{loaded.currentPlan === undefined && <p>Activation eligibility for another Active or Paused plan will be checked when submitted.</p>}<p className={styles.muted}>Activation does not start, finish or replace an open workout. The server checks the current plan again at submission.</p>{loaded.activationBlockers.length > 0 && <p>Resolve the issues above, then review again.</p>}</>}
+      {reviewCurrent && !reviewError && loaded && <><button className={styles.primary} disabled={reviewBusy || loaded.activationBlockers.length > 0 || !!loaded.currentPlan} onClick={activate}>Activate plan</button>{loaded.currentPlan && <p role="note">Another plan is {loaded.currentPlan.lifecycle.toLowerCase()}. It must be concluded before this draft can activate. <a className="underline" href={`/trainer2/dev/drafts?planId=${loaded.currentPlan.planId}&view=program`}>View current plan</a>. Your draft remains saved.</p>}{loaded.currentPlan === undefined && <p>Activation eligibility for another Active or Paused plan will be checked when submitted.</p>}<p className={styles.muted}>Activation does not start, finish or replace an open workout. The server checks the current plan again at submission.</p>{loaded.activationBlockers.length > 0 && <p>Resolve the issues above, then review again.</p>}</>}
     </section>}
     <div className={styles.bottom}><p role="status">{message}</p><button className={styles.primary} disabled={locked || !unsaved} onClick={save}>Save plan</button><button className="border px-3" onClick={() => { document.getElementById('builder-review')?.scrollIntoView({ block: 'start' }); }}>Review ↓</button></div>
   </div></main>;

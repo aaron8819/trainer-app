@@ -38,14 +38,14 @@ describe('Shared disposable fixture facts', () => {
     expect(() => acceptedFixtureResult({ outcome: { status: 'Accepted' } }))
       .toThrow('has no result');
   });
-  it('validates the independent rounding boundary before expensive setup', () => {
+  it('validates the independent conversion before expensive setup', () => {
     expect(() => validateFixtureStartingLoad()).not.toThrow();
     const measurement = { kind: 'externalLoad' as const, convention: 'perImplement' as const,
       zeroMeaning: 'validZero' as const, value: '60', unit: 'kg' as const };
-    expect(startingPounds(measurement)).toBe('130');
+    expect(startingPounds(measurement)).toBe('132.28');
     expect(startingPounds({ ...measurement, value: '60.123456' }))
       .toBe(HISTORY_STARTING_POUNDS);
-    expect(HISTORY_STARTING_POUNDS).toBe('135');
+    expect(HISTORY_STARTING_POUNDS).toBe('132.55');
   });
   it('records only execution-owned working targets and leaves START unchanged', () => {
     const initial = start();

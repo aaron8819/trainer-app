@@ -224,7 +224,7 @@ function LiftChart({ timeline, day, lift }: {
     const values = sets.flatMap(({ result, target }) => {
       if (!result?.reps) return [];
       if (metric === 'Reps') return [result.reps.value];
-      if (metric === 'Effort') return result.rir === null ? [] : [Number(result.rir)];
+      if (metric === 'Effort') return result.rirSource !== 'reported' || result.rir === null ? [] : [Number(result.rir)];
       const m = result.measurement;
       return m && 'value' in m && compatibleLoggingLoad(m, target, exercise) ? [Number(displayPounds(m.value, m.unit))] : [];
     });
@@ -267,7 +267,7 @@ function ExerciseTrend({ timeline }: { timeline: Timeline }) {
   const points = timeline.slice().reverse().flatMap(day => {
     const results = lifts.filter(item => item.key === current && item.day === day)
       .flatMap(item => item.lift.sets.flatMap(set => set.result?.reps?.value ? [set.result] : []));
-    const values = results.flatMap(result => effort ? result.rir === null ? [] : [Number(result.rir)] : [result.reps!.value]);
+    const values = results.flatMap(result => effort ? result.rirSource !== 'reported' || result.rir === null ? [] : [Number(result.rir)] : [result.reps!.value]);
     if (!values.length) return [];
     const sum = values.reduce((total, n) => total + n, 0);
     return [{ day, value: effort ? Math.round(10 * sum / values.length) / 10 : sum }];

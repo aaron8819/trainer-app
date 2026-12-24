@@ -1,3 +1,4 @@
+import { markDeloads } from './history-deload';
 import { executionPositions } from '../../engine/trainer2/execution-targets';
 import { currentAssignment, effectiveOccurrence } from '../../engine/trainer2/exercise-swap';
 import { hasComparableExercise, samePerformancePosition, compatibleStartingLoad, sameMeasurementSetup, sameSetOptionsPosition } from '../../engine/trainer2/logging-prefill';
@@ -81,6 +82,7 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
         }
       }
     }
+    let loadEligible: boolean | undefined;
     for (const position of wanted.filter(p => !ambiguous.has(p.id))) {
       const decision = resolvePreviousPosition(position, effectiveOccurrence(source).positions, planId, source.initial.planId);
       if (decision.status === 'ambiguous') { ambiguous.add(position.id); continue; }
@@ -105,7 +107,15 @@ export async function readExecutionWithPrevious(tx: Prisma.TransactionClient, pr
             (!custom || (!saved.result?.reps || saved.result.reps.basis === basis)) &&
             compatibleStartingLoad(m, target, position.exercise, setup) ? [saved] : [];
         })[0];
-        if (result) firstSetLoads.push({ positionId: position.id, executionId: source.executionId, result });
+        if (result) {
+          if (loadEligible === undefined) {
+            const session = { deload: null as boolean | null };
+            if (source.initial.revisionId) await markDeloads(tx, principal, [{ initial: source.initial, session }]);
+            loadEligible = session.deload !== true;
+          }
+          // Keep the latest comparison, but keep searching for a normal working load.
+          if (loadEligible) firstSetLoads.push({ positionId: position.id, executionId: source.executionId, result });
+        }
         // If the most recent confirmed custom setup has no comparable working
         // mass, leave the field blank rather than reaching past a setup change.
         if (custom && remembered) customSuggestionResolved.add(position.id);

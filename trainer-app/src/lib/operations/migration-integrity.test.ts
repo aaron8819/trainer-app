@@ -206,17 +206,18 @@ describe("migration integrity", () => {
     );
   });
 
-  it("accepts the conventional chain with pending-exercise amendment pending", () => {
-    const result = report();
-
-    expect(EXPECTED_MIGRATION_CHAIN.at(-1)).toBe(
-      "20261118010000_trainer2_pending_exercise_amendment",
-    );
+  it("accepts the production prefix with all four program migrations pending in order", () => {
+    const result = report({ ledgerRows: appliedPrefix(41), catalog: cleanCatalog(41) });
     expect(result.chain).toMatchObject({
       checkedIn: EXPECTED_MIGRATION_CHAIN.length,
-      applied: EXPECTED_MIGRATION_CHAIN.length - 1,
-      pending: 1,
-      pendingNames: ["20261118010000_trainer2_pending_exercise_amendment"],
+      applied: 41,
+      pending: 4,
+      pendingNames: [
+        "20261223000000_trainer2_conclude_plan",
+        "20261223010000_trainer2_pending_prescription",
+        "20261223020000_trainer2_remaining_workouts",
+        "20261224000000_trainer2_compose_substitutions",
+      ],
       exactExpectedChain: true,
     });
     expect(result.migrationIntegrityValid).toBe(true);

@@ -70,7 +70,7 @@ export function WorkoutCoach({ execution, positionId, rack, increment, children,
               </select>
             </label>}
           <p className="mt-2 text-xs text-white/80">
-            {data?.exposures.length ? 'Latest history · ' + new Date(data.exposures[0].finishedAt).toLocaleDateString() + '. ' : ''}
+            {data?.exposures.length ? (data.previousProgram ? 'Previous program · ' : 'Latest history · ') + new Date(data.exposures[0].finishedAt).toLocaleDateString() + '. ' : ''}
             Advice only. Your results and program stay unchanged.
           </p>
         </>}

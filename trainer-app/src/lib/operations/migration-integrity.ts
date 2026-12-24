@@ -44,6 +44,10 @@ export const EXPECTED_MIGRATION_CHAIN = [
   "20261004010000_trainer2_current_week_selection",
   "20261004020000_trainer2_explicit_week_advance",
   "20261118010000_trainer2_pending_exercise_amendment",
+  "20261223000000_trainer2_conclude_plan",
+  "20261223010000_trainer2_pending_prescription",
+  "20261223020000_trainer2_remaining_workouts",
+  "20261224000000_trainer2_compose_substitutions",
 ] as const;
 
 export type LedgerRow = {
@@ -533,6 +537,28 @@ export const PENDING_ARCHITECTURE_MANIFEST: readonly PendingMigrationExpectation
       { kind: "function", name: "trainer2_check_acceptance", replacesExisting: true, definitionIncludes: ["AmendPendingExercise", "Trainer2PlanExerciseAmendment"] },
       ...["trainer2_amendment_immutable", "trainer2_amendment_guard", "trainer2_amendment_seal"].map(name => ({ kind: "trigger" as const, table: "Trainer2PlanExerciseAmendment", name, definitionIncludes: [name] })),
     ],
+  },
+  {
+    migration: "20261223000000_trainer2_conclude_plan", effect: "objects",
+    objects: [
+      { kind: "column", table: "Trainer2Plan", name: "conclusionActionId", column: { type: "uuid", nullable: true, default: null } },
+      { kind: "function", name: "trainer2_activation_guard", replacesExisting: true, definitionIncludes: ["ConcludedEarly", "conclusionActionId"] },
+      { kind: "function", name: "trainer2_check_acceptance", replacesExisting: true, definitionIncludes: ["AmendPendingExercise", "Trainer2PlanExerciseAmendment", "ConcludePlan"] },
+      { kind: "function", name: "trainer2_conclusion_seal", definitionIncludes: ["TRAINER2_CONCLUSION_OUTCOME"] },
+      { kind: "trigger", table: "Trainer2Plan", name: "trainer2_conclusion_seal", definitionIncludes: ["DEFERRABLE INITIALLY DEFERRED", "trainer2_conclusion_seal"] },
+    ],
+  },
+  {
+    migration: "20261223010000_trainer2_pending_prescription", effect: "objects",
+    objects: [{ kind: "function", name: "trainer2_amendment_guard", replacesExisting: true, definitionIncludes: ["restSeconds", "TRAINER2_AMENDMENT_INTENT"] }],
+  },
+  {
+    migration: "20261223020000_trainer2_remaining_workouts", effect: "objects",
+    objects: [{ kind: "function", name: "trainer2_amendment_guard", replacesExisting: true, definitionIncludes: ["restSeconds", "TRAINER2_AMENDMENT_INTENT", "series"] }],
+  },
+  {
+    migration: "20261224000000_trainer2_compose_substitutions", effect: "objects",
+    objects: [{ kind: "function", name: "trainer2_amendment_guard", replacesExisting: true, definitionIncludes: ["restSeconds", "TRAINER2_AMENDMENT_INTENT", "series", "trainer2_amended_occurrence"] }],
   },
 ] as const;
 

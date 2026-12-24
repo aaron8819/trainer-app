@@ -33,7 +33,7 @@ export function SessionReview({ execution }: { execution: ExecutionRead }) {
     unrecorded > 0 && unrecorded + ' unrecorded',
     extra > 0 && extra + ' added',
   ].filter(Boolean).join(' · ');
-  const efforts = logged.flatMap(r => r.rir === null ? [] : [Number(r.rir)]);
+  const efforts = logged.flatMap(r => r.rirSource !== 'reported' || r.rir === null ? [] : [Number(r.rir)]);
   const duration = execution.finish && Math.round((Date.parse(execution.finish.finishedAt) - Date.parse(execution.initial.startedAt)) / 60000);
   const home = trainingUrl(execution.initial.planId);
   const repCounts = logged.flatMap(result => result.reps ? [result.reps.value] : []);

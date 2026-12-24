@@ -1,3 +1,4 @@
+import { resolveRestSeconds } from './rest';
 import type { DraftDocument } from '@/lib/trainer2-contracts/draft';
 
 type Workout = DraftDocument['occurrences'][number];
@@ -19,11 +20,11 @@ export function fitSession(workout: Workout, { minutes, priority, choices, requi
   const rows = workout.positions.map(position => {
     const sets = position.targets.filter(t => !requiredOnly || t.required);
     const seconds = sets.reduce((sum, t) => sum + (t.reps.basis === 'perSide' ? 90 : 60) +
-      Number(t.restSeconds ?? 90), 60);
+      resolveRestSeconds(position.role, t.restSeconds), 60);
     const choice = choices?.get(position.id);
     const included = !!sets.length && choice === 'keep';
     return {
-      id: position.id, sets: sets.length, seconds, rest: Number(sets.at(-1)?.restSeconds ?? 90),
+      id: position.id, sets: sets.length, seconds, rest: resolveRestSeconds(position.role, sets.at(-1)?.restSeconds),
       muscles: priorityMuscles(position), role: position.role, choice, included,
       reason: !sets.length ? 'Optional only' : included ? 'Pinned' :
         choice === 'omit' ? 'Unavailable' : 'Outside time budget',

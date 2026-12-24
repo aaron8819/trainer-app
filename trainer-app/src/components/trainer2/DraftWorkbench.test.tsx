@@ -9,7 +9,13 @@ import { reviewPlan, REVIEW_POLICY } from '@/lib/engine/trainer2/plan-review';
 import { canonicalJson, integrityHash } from '@/lib/api/trainer2/integrity';
 import { webcrypto } from 'node:crypto';
 import { StrictMode } from 'react';
-beforeEach(() => vi.stubGlobal('crypto', webcrypto));
+beforeEach(() => {
+  vi.stubGlobal('crypto', webcrypto);
+  // jsdom lacks the Web Lock acquired when activation mounts Workout.
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+    request: (_key: string, _options: unknown, callback: () => Promise<void>) => callback(),
+  } });
+});
 const plan = createHypertrophyPlan();
 const rawState = (name = plan.name, revisionNumber = 1) => ({ planId: '00000000-0000-4000-8000-000000000001', revisionId: `00000000-0000-4000-8000-00000000000${revisionNumber + 1}`, revisionNumber, intent: { ...plan, name }, activationBlockers: [] });
 const json = (body: unknown, ok = true) => ({ ok, json: async () => body });
@@ -114,7 +120,7 @@ describe('builder save recovery', () => {
     await screen.findByRole('heading', { name: 'Saved plan checks passed' });
     expect(screen.getByRole('button', { name: 'Activate plan' })).toBeDisabled();
     expect(screen.getByRole('note')).toHaveTextContent('Another plan is active');
-    expect(screen.getByRole('link', { name: 'View current plan' })).toHaveAttribute('href', `/trainer2/dev/drafts?planId=${current.planId}`);
+    expect(screen.getByRole('link', { name: 'View current plan' })).toHaveAttribute('href', `/trainer2/dev/drafts?planId=${current.planId}&view=program`);
   });
   it('shows current completed lifecycle when reopening an activated plan', async () => {
     const s = state();

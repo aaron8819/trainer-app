@@ -44,7 +44,7 @@ export function coachingGoal(execution: ExecutionRead, evidence: CoachingEvidenc
     if (!row) return execution.skips?.some(s => s.targetId === p.id);
     if (row.assignment ? canonicalJson(row.assignment) !== canonicalJson(evidence.assignment) : evidence.assignment.version > 0) return true;
     const r = row.result;
-    return !r?.reps || r.reps.basis !== basis || r.reps.value < min || r.rir === null || Number(r.rir) < effort;
+    return !r?.reps || r.reps.basis !== basis || r.reps.value < min || r.rirSource !== 'reported' || r.rir === null || Number(r.rir) < effort;
   })) return reset;
 
   const exposures: { reps: number[]; reserve: number; missed: boolean; total: number }[] = [];
@@ -60,7 +60,7 @@ export function coachingGoal(execution: ExecutionRead, evidence: CoachingEvidenc
       if (target.restSeconds !== plannedTarget.restSeconds ||
           canonicalJson(target.measurement) !== canonicalJson(plannedTarget.measurement)) break;
       if (!target.required || target.classification !== 'working' || !sameRange(target) || target.rir === null ||
-          !result?.reps || result.reps.basis !== basis || result.rir === null || !result.measurement ||
+          !result?.reps || result.reps.basis !== basis || result.rirSource !== 'reported' || result.rir === null || !result.measurement ||
           !sameLoad(result.measurement, weight) || !compatibleLoggingLoad(weight, target, position.exercise)) break;
       reps.push(result.reps.value);
       reserve += Number(result.rir);
@@ -71,7 +71,7 @@ export function coachingGoal(execution: ExecutionRead, evidence: CoachingEvidenc
     exposures.push({ reps, reserve, missed, total: reps.reduce((a, b) => a + b, 0) });
   }
   const [last, prior, older] = exposures;
-  if (!last || !load) return baseline;
+  if (!last || !load || (evidence.previousProgram && !prior)) return baseline;
   const previous = load;
   if (planned.some(({ target }) => !compatibleLoggingLoad(previous, target, position.exercise) ||
       (target.measurement && !sameLoad(previous, target.measurement))))

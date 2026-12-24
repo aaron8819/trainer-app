@@ -437,3 +437,7 @@ Forward migration `20260930010000_trainer2_exercise_swap` adds append-only `Trai
 Trainer2 execution-local Add exercise ownership, identity, command, UI and migration/recovery requirements are documented in [ADD_EXERCISE.md](architecture/trainer2/ADD_EXERCISE.md).
 
 See [Pending exercise amendments](architecture/trainer2/PENDING_EXERCISE_AMENDMENTS.md) for the append-only pending-program change, START provenance and separately migrated release boundary.
+
+### Trainer2 early conclusion
+
+The nullable Trainer2Plan.conclusionActionId references a durable action within the account. The activation guard permits Active to ConcludedEarly only with a current binding and no open execution. The deferred seal requires an accepted outcome. Neither the accepted revision nor the week cursor changes. The [pending prescription migration](architecture/trainer2/PENDING_EXERCISE_AMENDMENTS.md) reuses the sealed amendment table.

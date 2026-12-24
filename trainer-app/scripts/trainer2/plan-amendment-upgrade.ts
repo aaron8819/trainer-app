@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { Pool } from 'pg';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createDraft, readDraft } from '../../src/lib/api/trainer2/planning';
 import { activatePlan } from '../../src/lib/api/trainer2/activation';
@@ -48,7 +48,10 @@ export async function verifyAmendmentUpgrade({ admin, pass }: { admin: Pool; pas
     assert.equal((await pool.query(`SELECT to_regclass('public."Trainer2PlanExerciseAmendment"') AS relation`)).rows[0].relation, null);
     // Use the explicitly owned fixture pool for Prisma as well. The teardown
     // below drains it before dropping the disposable database.
-    db = new PrismaClient({ adapter: new PrismaPg(pool) });
+    // This historical schema predates the plan conclusion column.
+    db = new PrismaClient<Prisma.PrismaClientOptions>({
+      adapter: new PrismaPg(pool), omit: { trainer2Plan: { conclusionActionId: true } },
+    });
     const accountId = randomUUID(), sessionId = randomUUID(), planId = randomUUID(), stageId = randomUUID();
     process.env.TRAINER2_OWNER_USER_ID = accountId;
     await pool.query('INSERT INTO "User" ("id","email") VALUES ($1,$2)', [accountId, name + '@trainer2.invalid']);

@@ -1,7 +1,9 @@
 'use client';
+import { CommandRecovery } from './DraftRecovery';
+import { readResultDraft } from './result-storage';
 import { LoggerSheet } from './LoggerSheet';
 import { pilotLogger, v6Shell } from './studio';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { ExecutionRead } from '@/lib/trainer2-contracts/execution';
 import { finishExecutionCommand, finishResponse, reviewedResults, unrecordedTargets, type FinishExecutionCommand } from '@/lib/trainer2-contracts/workout-finish';
 import { canonicalJson } from '@/lib/trainer2-contracts/canonical-json';
@@ -27,25 +29,29 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
     confirmation.current?.scrollIntoView?.({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }, [review]);
   const accountId = execution.initial.accountId, executionId = execution.executionId;
+  const recover = useContext(CommandRecovery);
   const key = `trainer2-finish:${accountId}:${executionId}`;
   useEffect(() => {
     alive.current = true;
     try {
-      const raw = sessionStorage.getItem(key);
-      if (raw) {
+      const raw = readResultDraft(key);
+      if (raw !== null) {
         const command = finishExecutionCommand.parse(JSON.parse(raw));
         if (command.originatingAccountId !== accountId || command.target.executionId !== executionId) throw new Error('Wrong finish');
         setPending(command); onLock(true); setMessage('Finish could not be confirmed. Check finish again to recover the original request.');
       }
       setReady(true);
-    } catch { setMessage('The retained finish request could not be read. Recover browser storage before finishing.'); }
+    } catch {
+      recover?.({ storageKey: key, request: 'finish request' });
+      setMessage('The retained finish request could not be read. Recover browser storage before finishing.');
+    }
     return () => { alive.current = false; };
     // This component is keyed by account and execution.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   async function submit(command: FinishExecutionCommand) {
     if (flight.current) return;
-    try { sessionStorage.setItem(key, canonicalJson(command)); }
+    try { localStorage.setItem(key, canonicalJson(command)); }
     catch { setMessage('Browser storage is unavailable. Keep this page open and try again.'); return; }
     flight.current = true; setBusy(true); setPending(command); onLock(true);
     try {
@@ -58,11 +64,11 @@ export function FinishWorkout({ execution, ownershipEpoch, blocked, refresh, che
       if (outcome.status === 'Accepted') {
         // A replay is historical. Load authoritative completion before clearing delivery state.
         await refresh(); if (!alive.current) return;
-        sessionStorage.removeItem(key);
+        localStorage.removeItem(key);
         if (onFinished) { leaving.current = true; onFinished(); return; }
         setPending(null); setReview(null); onLock(false); setMessage('Workout finished.');
       } else {
-        sessionStorage.removeItem(key); setPending(null); setReview(null); onLock(false);
+        localStorage.removeItem(key); setPending(null); setReview(null); onLock(false);
         setNeedsCheck(true); setMessage('Finish was not accepted. Reload saved results, review them, then choose Finish workout again. Your input is retained.');
       }
     } catch { if (alive.current) setMessage('Finish could not be confirmed. Check finish again with the original request.'); }

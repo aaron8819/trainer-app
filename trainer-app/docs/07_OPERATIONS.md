@@ -759,3 +759,7 @@ target were authorized. `npm ci` already runs Prisma generation through `postins
 server. Never use production credentials or production data in disposable test fixtures.
 
 See [Pending exercise amendments](architecture/trainer2/PENDING_EXERCISE_AMENDMENTS.md) for the append-only pending-program change, START provenance and separately migrated release boundary.
+
+### Stage 3
+
+The historical shared-database preparation decision is not a backup attestation for Stage 3. Require a verified, current backup with a rehearsed restore path before applying these migrations to real data. See [candidate gates and rollback](architecture/trainer2/STAGE_3_READINESS.md). No production operations are authorized by these instructions.

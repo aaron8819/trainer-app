@@ -142,20 +142,25 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
   useEffect(() => {
     if (!pilotActive) return;
     const viewport = window.visualViewport;
-    let frame: number | undefined;
+    let pending: number | undefined;
     function revealInput() {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const field = document.activeElement;
-        if (!(field instanceof HTMLInputElement) || !fields.current?.contains(field)) return;
+      window.clearTimeout(pending);
+      const field = document.activeElement;
+      if (!(field instanceof HTMLInputElement) || !fields.current?.contains(field)) return;
+      // Let the keyboard finish resizing and panning before correcting any remaining overlap.
+      pending = window.setTimeout(() => {
+        if (document.activeElement !== field || !fields.current?.contains(field)) return;
         const bounds = field.getBoundingClientRect();
         const top = viewport?.offsetTop ?? 0;
         const height = viewport?.height ?? window.innerHeight;
-        // Leave room for the floating timer and the step buttons. Never focus a field on navigation.
-        if (bounds.top < top + 82 || bounds.bottom > top + height - 58) {
-          window.scrollBy({ top: bounds.top + bounds.height / 2 - top - height / 2, behavior: 'instant' });
+        // Reserve space for the timer and step buttons when both fit.
+        const clearance = height >= bounds.height + 82 + 58;
+        const above = bounds.top - top - (clearance ? 82 : 0);
+        const below = bounds.bottom - top - height + (clearance ? 58 : 0);
+        if (above < -1 || below > 1) {
+          window.scrollBy({ top: above < -1 ? above : below, behavior: 'instant' });
         }
-      });
+      }, 200);
     }
     window.addEventListener('resize', revealInput);
     viewport?.addEventListener('resize', revealInput);
@@ -164,7 +169,7 @@ export function SetResultRow({ pilot, previous, setCount, restSeconds, opening, 
       window.removeEventListener('resize', revealInput);
       viewport?.removeEventListener('resize', revealInput);
       document.removeEventListener('focusin', revealInput);
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      window.clearTimeout(pending);
     };
   }, [pilotActive]);
   useEffect(() => {

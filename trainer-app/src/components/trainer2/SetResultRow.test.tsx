@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID, webcrypto } from 'node:crypto';
 import { SetResultRow } from './SetResultRow';
-import { v6Logger } from './studio';
+import { studioEnabled, v6Logger } from './studio';
 import { catalog, catalogExercise } from '@/lib/engine/trainer2/catalog';
 import { performedResult, recordSetResultCommand, resultMutationCommand, historicalCorrectionCommand, type SavedSetResult } from '@/lib/trainer2-contracts/set-results';
 
@@ -16,6 +16,49 @@ const accepted = (body: string, version = 1) => { const c = resultMutationComman
     acceptedSequence: '1', result: { ...c.target, version, performedSetId: saved.performedSetId } } }; };
 beforeEach(() => { sessionStorage.clear(); localStorage.clear(); vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it.runIf(studioEnabled)('waits for keyboard movement to settle and only reveals the still-focused field if needed', async () => {
+  const viewport = Object.assign(new EventTarget(), { height: 600, offsetTop: 0 });
+  const scroll = vi.fn();
+  vi.stubGlobal('visualViewport', viewport);
+  vi.stubGlobal('scrollBy', scroll);
+  render(<SetResultRow {...props} activePanel
+    prescription={{ id: props.targetId, classification: 'working', required: true,
+      reps: { min: 8, max: 12, basis: 'total' }, measurement: null, rir: '2', restSeconds: '120' }}
+    pilot={{ step: 5, extra: false, goal: null, notice: null, undo: vi.fn(), onClear: vi.fn(), openTimer: vi.fn(), add: vi.fn(), recover: vi.fn() }}
+    refresh={async () => []} />);
+  const reps = await screen.findByLabelText('Set 1 Actual reps');
+  let top = 560;
+  reps.getBoundingClientRect = () => new DOMRect(0, top, 80, 40);
+  vi.useFakeTimers();
+  try {
+    reps.focus();
+    for (const height of [520, 450, 380]) {
+      vi.advanceTimersByTime(80);
+      viewport.height = height;
+      viewport.dispatchEvent(new Event('resize'));
+    }
+    expect(scroll).not.toHaveBeenCalled();
+    // Native keyboard panning has already exposed the input.
+    viewport.offsetTop = 320;
+    vi.advanceTimersByTime(500);
+    expect(scroll).not.toHaveBeenCalled();
+
+    top = 630;
+    viewport.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('resize'));
+    vi.advanceTimersByTime(500);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledWith({ top: 28, behavior: 'instant' });
+
+    viewport.dispatchEvent(new Event('resize'));
+    reps.blur();
+    vi.advanceTimersByTime(500);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe('Explicit prescription load prefill', () => {
   it.runIf(v6Logger)('shows reps without inventing a repeatable weight for an unmeasured prior set', async () => {
